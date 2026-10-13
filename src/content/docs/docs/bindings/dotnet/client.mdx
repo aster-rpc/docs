@@ -105,12 +105,27 @@ Multiple sessions can share one connection. This API does not expose Python's
 session context manager; disposing a connection releases its remote session
 state as the peer observes connection closure.
 
-## Admission, errors, and retry
+## Enrollment, errors, and retry
 
-`ConnectAsync` establishes an RPC connection directly. The .NET wrapper does
-not automatically exchange consumer credentials. Protected servers
-must already admit the client's stable peer ID. A public address ticket does
-not grant application authorization.
+Against an open server, `ConnectAsync` establishes an RPC connection directly.
+When the client's configuration enables enrollment, `ConnectAsync` first
+enrolls with each server over the reciprocal handshake: the server verifies
+the client's credential and the client verifies the server's. Give the client
+its own key and credential, and the same root, audience, and fleet namespace
+as the server:
+
+```csharp
+var config = AsterConfig.FromEnv(); // ASTER_SECRET_KEY_FILE, ASTER_ENROLLMENT_CREDENTIAL, ...
+await using var client = await AsterClient.StartAsync(config);
+await using var connection = await client.ConnectAsync(AsterTicket.Parse(address)); // enrolls first
+```
+
+The client synchronizes the fleet namespace the server offers, so it learns
+revocations of the server, and renews its credential from the server that
+signed it or from `[enrollment] renew_from` (`client.IsRenewing`). A node
+without a credential cannot connect to an enrolled server, and a public
+address ticket does not grant authorization. After a revocation the server
+closes the connection; `ReconnectAsync` drops it and enrolls again.
 
 Catch `RpcError` and inspect its `Code` (`StatusCode`) for remote application
 failures, such as `NotFound`, `PermissionDenied`, or `DeadlineExceeded`.

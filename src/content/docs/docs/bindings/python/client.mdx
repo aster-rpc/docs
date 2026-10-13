@@ -1,27 +1,28 @@
 ---
 title: Python client
-description: AsterClient reference -- configuration resolution, admission handshake, typed clients, error handling.
+description: AsterClient reference -- configuration resolution, enrollment, typed clients, error handling.
 slug: "docs/bindings/python/client"
 ---
 
 import MermaidDiagram from '@components/MermaidDiagram.astro';
 
 `AsterClient` invokes methods hosted by another peer. It owns the consumer
-endpoint and RPC connections, performs consumer admission, and constructs
-method stubs from your service definition. Keep that context alive until its
+endpoint and RPC connections, enrolls with the server when enrollment is
+configured, and constructs method stubs from your service definition. Keep that context alive until its
 calls, streams, and sessions finish.
 
 ## Before you start
 
 Use the [Python first-service project](/docs/quickstart/python/) for installation
 and the shared `HelloService`/`HelloRequest` definitions. Set the producer's
-printed address and choose its admission mode. An open development producer
-accepts an empty credential request; a protected producer needs a provisioned
-consumer credential and deployment trust root.
+printed address. An open development producer (no enrollment configured)
+accepts any client. A protected producer needs this client to hold an
+enrollment credential from the same root, configured through `AsterConfig`.
 
-The high-level client always performs consumer admission, including in open
-mode. A native Rust server that only offers direct RPC needs lower-level
-connection integration instead; see [dial a service](/docs/guides/dial-a-service/).
+The client reads the producer's advertised services through the baseline
+`aster.ops.NodeInfo` service. A server that does not advertise them, such as a
+Rust or other-language server, still serves typed clients; see
+[dial a service](/docs/guides/dial-a-service/).
 
 ## Connect and call
 
@@ -43,87 +44,68 @@ asyncio.run(main())
 ASTER_ENDPOINT_ADDR="<from producer output>" python consumer.py
 ```
 
-Run this fragment against the tutorial's open producer. Connection establishes
-admission and discovers services; `client(HelloService)` constructs typed stubs;
+Run this fragment against the tutorial's open producer. Connection opens the
+RPC connection and discovers services; `client(HelloService)` constructs typed stubs;
 the awaited call prints the producer's greeting. `AsterClient` reads `ASTER_*`
 configuration when no config object is supplied.
 
 ## Constructor
 
-This signature sketch uses application-supplied values. Optional overrides
-are only needed when configuration and identity loading do not supply them;
-`trusted_root_public_key` must contain the deployment's 32-byte public key.
+This signature sketch uses application-supplied values. Trust and enrollment
+normally come from `config`; `trusted_root_public_key` must contain the
+deployment's 32-byte public key.
 
 ```python
 AsterClient(
     config=AsterConfig.from_env(),          # auto-loaded when omitted
-    identity=".aster-identity",            # optional: path to identity file
-    peer="billing-consumer",               # optional: select peer from identity file
     address="aster1...",                    # producer's address
-    root_pubkey=trusted_root_public_key,             # override: root public key
-    enrollment_credential_file="cred.json", # override: credential path
+    root_pubkey=trusted_root_public_key,    # override: [trust] root_pubkey
+    enrollment_credential_file="agent.cred",  # override: credential chain path
     channel_name="rpc",                     # optional (default: "rpc")
 )
 ```
 
-All arguments are optional when the corresponding `ASTER_*` env vars or `.aster-identity` file are set.
-
-### `peer` parameter
-
-Selects a consumer peer entry from the `.aster-identity` file by name. When present, `AsterClient` loads the node secret key (for stable EndpointId), the root public key, and the signed enrollment credential from the identity file automatically.
-
-```python
-# With identity file:
-async with AsterClient(identity=".aster-identity", peer="billing-consumer") as c:
-    svc = await c.client(MyService)
-    ...
-```
-
-If `identity` is omitted, `AsterClient` auto-detects `.aster-identity` in the current directory. If `peer` is omitted, it auto-selects the first `[[peers]]` entry with `role = "consumer"`. Without an identity file, explicit configuration still applies. An empty
-credential only succeeds when the producer permits unenrolled consumers.
+All arguments are optional when the corresponding `ASTER_*` variables or
+`aster.toml` settings are present. Setting `enrollment_credential_file`
+enables enrollment, so the rest of the enrollment configuration must then be
+present too.
 
 ### Configuration and wrapper resolution
 
 `AsterConfig` resolves defaults, TOML when loaded, and environment settings.
-The wrapper then applies destination arguments, selected identity fields, and
-explicit credential/root overrides. Node-key precedence differs: a configured
-`secret_key` takes precedence over the identity file's node key. See
-[configuration](/docs/reference/configuration/) for the per-input rules.
+The wrapper then applies the destination and explicit credential/root
+overrides. See [configuration](/docs/reference/configuration/) for every field.
 
 | What | Source | Purpose |
 |------|--------|---------|
-| Producer address | `ASTER_ENDPOINT_ADDR` or `address=` | **Required.** `aster1...` ticket, base64 NodeAddr, or EndpointId hex (with discovery). |
-| Enrollment credential | `.aster-identity` `[[peers]]` entry or `ASTER_ENROLLMENT_CREDENTIAL` | Signed token for admission. Not needed in dev mode. |
-| Root public key | `.aster-identity` `root_pubkey` field, `ASTER_ROOT_PUBKEY`, or `ASTER_ROOT_PUBKEY_FILE` | For validating the producer's root key in the admission response. |
-| Node identity | `.aster-identity` `[node].secret_key` or `ASTER_SECRET_KEY` | 32-byte key for stable EndpointId. Ephemeral if unset. |
-| IID token | `ASTER_ENROLLMENT_CREDENTIAL_IID` | Cloud Instance Identity Document (when credential requires IID). |
+| Producer address | `address=`, `ASTER_ENDPOINT_ADDR` or `[connect] endpoint_addr` | **Required.** `aster1...` ticket, base64 NodeAddr, or EndpointId hex (with discovery). |
+| Enrollment credential | `ASTER_ENROLLMENT_CREDENTIAL` or `[trust] enrollment_credential` | The chain file `aster enroll node --out` wrote for this node. Not needed for an open server. |
+| Root public key | `ASTER_ROOT_PUBKEY`, `ASTER_ROOT_PUBKEY_FILE` or `[trust]` | The root this client and the server trust. |
+| Fleet | `ASTER_ENROLLMENT_AUDIENCE`, `ASTER_ENROLLMENT_FLEET_NAMESPACE` or `[enrollment]` | Must match the server's. |
+| Node identity | `ASTER_SECRET_KEY_FILE` or `[network] secret_key_file` | The key file the credential names. Ephemeral if unset. |
 
-### Open and protected admission
+### Open and protected servers
 
-**Dev mode** (no `.aster-identity`, producer has `allow_all_consumers=True`):
+**Open server** (no enrollment configured on either side):
 ```bash
 ASTER_ENDPOINT_ADDR="<addr>" python consumer.py
 ```
 
-**Protected access with a provisioned identity file:**
+**Protected server** (the files from the operator's `aster` CLI run):
 ```bash
-ASTER_ENDPOINT_ADDR="<addr>" python consumer.py
-# .aster-identity in cwd provides the credential automatically
-```
-
-**Optional identity path for a container:**
-```bash
-ASTER_IDENTITY_FILE=/etc/aster/.aster-identity \
+ASTER_ROOT_PUBKEY=<root public key> \
+ASTER_ENROLLMENT_AUDIENCE=<fleet audience> \
+ASTER_ENROLLMENT_FLEET_NAMESPACE=<fleet namespace> \
+ASTER_SECRET_KEY_FILE=agent.key \
+ASTER_ENROLLMENT_CREDENTIAL=agent.cred \
 ASTER_ENDPOINT_ADDR="<addr>" \
 python consumer.py
 ```
 
-**Legacy approach** (credential file without identity file -- still supported):
-```bash
-ASTER_ENDPOINT_ADDR="<addr>" \
-ASTER_ENROLLMENT_CREDENTIAL=consumer.token \
-python consumer.py
-```
+The code is the same in both cases. The roles the server grants come from the
+credential's `aster.role` claim; the client sends no role metadata. See the
+[Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+for producing the files.
 
 ## Lifecycle
 
@@ -133,20 +115,21 @@ The context manager calls `connect()` on entry and `close()` on exit.
 
 ### `connect()`
 
-Always runs the admission handshake (to discover available services):
+Starts the node, enrolls when configured, and discovers services:
 
 ```
 connect()
-  1. Create a QUIC endpoint (with ASTER_SECRET_KEY for stable identity if set)
-  2. Connect to producer on the aster.consumer_admission ALPN
-  3. If enrollment credential is configured:
-     - Load from file, send with ConsumerAdmissionRequest
-     - Producer verifies signature, expiry, EndpointId binding
-  4. If no credential (dev mode):
-     - Send empty request; producer auto-admits if allow_all_consumers=True
-  5. Receive ConsumerAdmissionResponse with services list
-  6. If admitted=false -> raise PermissionError
-  7. Store the services list
+  1. Validate the enrollment configuration (ValueError naming the setting
+     if it is incomplete or malformed; never falls back to open)
+  2. Start the node (the configured secret_key_file gives a stable identity)
+  3. If enrollment is configured:
+     - Run the reciprocal aster.enrollment/1 handshake: the server verifies
+       this client's credential and the client verifies the server's
+     - Start renewing the credential (from renew_from, or from the server
+       when the server signed it)
+  4. Open the RPC connection on aster/1
+  5. Read the advertised services from aster.ops.NodeInfo
+  6. If the server refuses this client -> raise AdmissionDeniedError
 ```
 
 After `connect()`, inspect what services the producer offers:
@@ -170,7 +153,7 @@ hello = await c.client(HelloService)
 `client()` takes a `@service`-decorated class and returns a typed `ServiceClient` with method stubs matching the service definition. Under the hood it:
 
 1. Reads `__aster_service_info__` from the class (name, version, methods).
-2. Looks up the service in the admission response's `ServiceSummary` list.
+2. Looks up the service in the advertised `ServiceSummary` list (a server that advertises none still serves it).
 3. Opens (or reuses) a QUIC connection to the service's RPC channel on `aster/1`.
 4. Creates a `ServiceClient` with `IrohTransport` and `ForyCodec`.
 
@@ -279,15 +262,22 @@ async with AsterClient() as c:
 ### Admission denied
 
 ```python
+from aster import AdmissionDeniedError
+
 try:
     async with AsterClient() as c:
         ...
-except PermissionError as e:
-    print(f"Admission denied: {e}")
-    # "consumer admission denied — set ASTER_ENROLLMENT_CREDENTIAL to a valid enrollment token"
+except AdmissionDeniedError as e:
+    print(e)  # multi-line hint naming the credential, this node and the CLI fix
 ```
 
-This happens when: no credential is set and the producer requires one; the credential is invalid/expired; or the root public key doesn't match.
+`AdmissionDeniedError` (a `PermissionError`) is raised when no credential is
+set and the producer requires one, or when the enrollment handshake is refused:
+the credential expired or was revoked, it names a different node key, or the
+server trusts another root or audience. A call to a method whose `requires=`
+the caller's roles do not satisfy fails with `RpcError` code
+`PERMISSION_DENIED` instead. After a root revocation, the next call is refused
+and the connection closes.
 
 ### No endpoint address
 
@@ -321,10 +311,11 @@ except RpcError as e:
 
 ## Protected consumer example
 
-This fragment requires the imported service definitions and a provisioned
-`billing-consumer` identity entry accepted by the producer. Provisioning and
-production operations are separate steps in the [trust model](/docs/concepts/trust-model/)
-and [operations guide](/docs/guides/operations/).
+This fragment requires the imported service definitions and the enrollment
+settings shown under [open and protected servers](#open-and-protected-servers).
+Provisioning and production operations are separate steps in the
+[trust model](/docs/concepts/trust-model/) and
+[operations guide](/docs/guides/operations/).
 
 ```python
 import asyncio
@@ -332,9 +323,9 @@ from aster import AsterClient
 from my_services import HelloService, HelloRequest
 
 async def main():
-    # peer= selects the consumer credential from .aster-identity
-    async with AsterClient(identity=".aster-identity", peer="billing-consumer") as c:
-        print(f"Admitted! Services:")
+    # Enrollment comes from ASTER_* variables (AsterConfig.from_env()).
+    async with AsterClient() as c:
+        print(f"Enrolled: {c.enrollment is not None}. Services:")
         for s in c.services:
             print(f"  {s.name} v{s.version} (contract: {s.contract_id[:16]}...)")
 
@@ -346,18 +337,14 @@ asyncio.run(main())
 ```
 
 ```bash
-# Production: .aster-identity provides credential + node identity
+# Or from an aster.toml with the same [trust], [network] and [enrollment]
+# settings: AsterClient(config=AsterConfig.from_file("aster.toml"))
 ASTER_ENDPOINT_ADDR="<producer addr>" python consumer.py
-
-# Or in a container with a custom identity file path:
-ASTER_IDENTITY_FILE=/etc/aster/.aster-identity \
-ASTER_ENDPOINT_ADDR="<producer addr>" \
-python consumer.py
 ```
 
 ## Sequence diagram
 
-<MermaidDiagram source={"sequenceDiagram\n    participant C as Consumer (AsterClient)\n    participant P as Producer (AsterServer)\n    rect rgba(120, 166, 255, 0.05)\n    Note over C,P: Admission phase\n    C->>P: QUIC connect (aster.consumer_admission ALPN)\n    C->>P: ConsumerAdmissionRequest (credential JSON)\n    P->>P: verify credential (or auto-admit)\n    P->>P: add peer to Gate 0 allowlist\n    P-->>C: ConsumerAdmissionResponse (services list)\n    end\n    rect rgba(97, 214, 194, 0.05)\n    Note over C,P: RPC phase\n    C->>P: QUIC connect (aster/1 ALPN)\n    C->>P: StreamHeader (service, method)\n    C->>P: Request frame\n    P-->>C: Response frame\n    P-->>C: OK trailer\n    end\n"} />
+<MermaidDiagram source={"sequenceDiagram\n    participant C as Consumer (AsterClient)\n    participant P as Producer (AsterServer)\n    rect rgba(120, 166, 255, 0.05)\n    Note over C,P: Enrollment (only when configured)\n    C->>P: QUIC connect (aster.enrollment/1 ALPN)\n    C->>P: present credential chain\n    P-->>C: present credential chain\n    P->>P: verify chain, map aster.role claim to roles\n    end\n    rect rgba(97, 214, 194, 0.05)\n    Note over C,P: RPC phase\n    C->>P: QUIC connect (aster/1 ALPN)\n    C->>P: NodeInfo call (advertised services)\n    C->>P: StreamHeader (service, method)\n    P->>P: check requires against roles\n    C->>P: Request frame\n    P-->>C: Response frame\n    P-->>C: OK trailer\n    end\n"} />
 
 ## Next steps
 

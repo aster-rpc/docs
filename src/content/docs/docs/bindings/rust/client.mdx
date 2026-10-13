@@ -27,9 +27,25 @@ println!("{}", response.message);
 ```
 
 Register the ticket's addressing hints before dialing. A ticket identifies a
-peer but does not authorize this client. The native Rust path does not perform
-the high-level consumer credential handshake used by Python; a protected
-server must admit the peer through its configured policy.
+peer but does not authorize this client. The native node path above does not
+enroll. To call a server with enrollment configured, use `AsterClient`, which
+reads the same `[trust]` and `[enrollment]` configuration, enrolls with the
+server before opening the RPC connection, and renews its credential:
+
+```rust
+let client = AsterClient::builder()
+    .config(AsterConfig::from_env()?)
+    .address(ticket)
+    .connect()
+    .await?;
+let echo = EchoClient::new(client.rpc());
+// ... calls ...
+client.close().await;
+```
+
+Set this node's key (`ASTER_SECRET_KEY_FILE`) and credential
+(`ASTER_ENROLLMENT_CREDENTIAL`) plus the server's root, audience and fleet
+namespace; see [enrollment fields](/docs/reference/configuration/#enrollment-fields).
 
 Keep the node alive for all calls. Reuse a connection for multiple calls rather
 than creating a node per request. Drop client and stream owners before

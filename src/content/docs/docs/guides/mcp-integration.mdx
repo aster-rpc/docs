@@ -10,7 +10,7 @@ import MermaidDiagram from '@components/MermaidDiagram.astro';
 
 The Aster CLI bridge turns published service methods into tools for an [MCP](https://modelcontextprotocol.io/) host. Use it to let an assistant query a worker's catalog without writing a separate tool adapter. The bridge discovers payload schemas and forwards calls; the producer must still authorize each method.
 
-Start the [Python first service](/docs/quickstart/python/) and install a CLI exposing `aster mcp` as described in the [CLI reference](/docs/reference/cli/). Keep the producer online and use its real address. CLI and SDK packaging have separate compatibility requirements. This integration has not received a clean-host MCP-host walkthrough.
+Start the [Python first service](/docs/quickstart/python/) and install the Python CLI package exposing `aster mcp <address>` as described in the [CLI reference](/docs/reference/cli/). The Rust `aster` CLI, which issues enrollment credentials, has a different `aster mcp` command that serves its own operator tools; this page describes the Python bridge. Keep the producer online and use its real address. CLI and SDK packaging have separate compatibility requirements. This integration has not received a clean-host MCP-host walkthrough.
 
 The bridge derives tool schemas from the published service contract.
 
@@ -30,8 +30,8 @@ Configure your MCP client to launch this command over stdio, as shown below.
 
 <MermaidDiagram source={"graph TD\n    A[\"Claude / AI Agent\"] -->|\"stdio (JSON-RPC 2.0)\"| B[\"aster mcp (MCP server)\"]\n    B -->|\"Aster RPC (QUIC)\"| C[\"Your Service (P2P via Iroh)\"]\n"} />
 
-1. `aster mcp` connects to the producer and runs the admission handshake
-2. It reads contract manifests from the registry to discover method schemas
+1. `aster mcp` connects to the producer, enrolling first when the producer requires it, and reads the services the producer advertises
+2. It reads contract manifests from the producer's registry to discover method schemas
 3. Each method becomes an MCP tool with a JSON Schema derived from the request type fields
 4. Tool calls are forwarded as Aster RPC calls; results returned as JSON
 
@@ -57,16 +57,35 @@ The bridge uses Aster credentials and local exposure controls. Configure both fo
 
 ### Producer authorization
 
-The MCP server is just another consumer. Give it a restricted credential:
+The MCP server is just another client. On a producer with enrollment
+configured, give the bridge its own node key and an enrollment credential
+whose `aster.role` claim carries only the roles the agent needs. Issue both
+with the Rust `aster` CLI as the root operator:
 
 ```bash
-# Mint a credential specifically for AI agent use
-aster trust sign --root-key root.key --type policy \
-  --attributes '{"aster.role": "ai-reader"}' --out ai-agent.token
-
-# MCP server uses the AI's credential, not yours
-aster mcp <peer> --rcan ai-agent.token
+AI=$(aster key node generate --out ai-agent.key --json | jq -r .node_id)
+echo '{"aster.role":{"type":"string","value":"ai-reader"}}' > ai-roles.json
+aster enroll node --subject $AI --audience <fleet audience> \
+  --attributes ai-roles.json --out ai-agent.cred
 ```
+
+Run the bridge with that credential, its key, and the producer's root,
+audience and fleet namespace (see
+[enrollment fields](/docs/reference/configuration/#enrollment-fields)):
+
+```bash
+ASTER_ROOT_PUBKEY=<root> ASTER_ENROLLMENT_AUDIENCE=<fleet audience> \
+ASTER_ENROLLMENT_FLEET_NAMESPACE=<fleet namespace> \
+ASTER_SECRET_KEY_FILE=ai-agent.key \
+aster mcp <peer> --rcan ai-agent.cred
+```
+
+`--rcan` takes the credential chain file written by `aster enroll node --out`.
+The bridge enrolls with the producer, and the producer verifies the
+credential and derives the bridge's roles from it on every call. Revoking the
+bridge's node with [`aster enroll revoke`](/docs/reference/cli/#aster-enroll-revoke)
+refuses its next call and closes its connection. Against a producer without
+enrollment configured, no credential is needed and every method is open.
 
 On the producer, declare which methods the AI role can access:
 
@@ -148,7 +167,13 @@ With credentials:
   "mcpServers": {
     "my-service": {
       "command": "aster",
-      "args": ["mcp", "<endpoint-addr>", "--rcan", "ai-agent.token", "--deny", "*.delete_*"]
+      "args": ["mcp", "<endpoint-addr>", "--rcan", "ai-agent.cred", "--deny", "*.delete_*"],
+      "env": {
+        "ASTER_ROOT_PUBKEY": "<root>",
+        "ASTER_ENROLLMENT_AUDIENCE": "<fleet audience>",
+        "ASTER_ENROLLMENT_FLEET_NAMESPACE": "<fleet namespace>",
+        "ASTER_SECRET_KEY_FILE": "/absolute/path/ai-agent.key"
+      }
     }
   }
 }
@@ -163,7 +188,7 @@ Arguments:
   address               Peer address (aster1... ticket)
 
 Options:
-  --rcan PATH           Enrollment credential for the AI agent
+  --rcan PATH           Enrollment credential chain file (aster enroll node --out)
   --allow PATTERN       Glob for allowed tools (repeatable)
   --deny PATTERN        Glob for denied tools (repeatable)
 ```
@@ -172,9 +197,9 @@ Options:
 
 Start with an allow pattern for the greeting method alone. Ask the host to list tools, invoke the greeting with `name` set to `World`, and expect `Hello, World!`. Confirm methods outside the allow pattern are absent. Then test an otherwise visible but unauthorized method with a restricted credential and confirm producer rejection.
 
-If no tools appear, check admission, manifest arrival, and local filters separately. If a tool is listed but fails, inspect payload compatibility and method authorization. Launch credentials and token paths belong to the bridge process; avoid unintentionally inheriting an operator credential from the host environment.
+If no tools appear, check enrollment (the bridge's credential, key, root, audience and fleet namespace), manifest arrival, and local filters separately. If a tool is listed but fails, inspect payload compatibility and method authorization. Launch credentials and key files belong to the bridge process; avoid unintentionally inheriting an operator credential from the host environment.
 
 ## Next steps
 
-- [Trust model](/docs/concepts/trust-model) — identities, admission, and authorization
+- [Trust model](/docs/concepts/trust-model) — identities, enrollment, and authorization
 - [Dial a service](/docs/guides/dial-a-service) — inspect the service contract with the CLI

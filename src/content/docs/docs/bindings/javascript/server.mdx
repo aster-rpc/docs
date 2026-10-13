@@ -1,7 +1,7 @@
 ---
 title: TypeScript server
 slug: "docs/bindings/typescript/server"
-description: "Host TypeScript services with generated metadata, explicit admission policy, and controlled runtime lifetime."
+description: "Host TypeScript services with generated metadata, Enrollment from configuration, and controlled runtime lifetime."
 ---
 
 `AsterServer` makes decorated TypeScript methods callable by other peers. It
@@ -9,14 +9,14 @@ owns the node and native dispatcher; your application supplies handlers,
 generated service metadata, and the process lifetime that keeps them available.
 
 Use one shared service for ordinary commands, streams for incremental messages,
-and session-scoped services for private state across calls. Configure admission
-separately from these handler choices.
+and session-scoped services for private state across calls. Who may connect
+comes from configuration (Enrollment), separately from these handler choices.
 
 ## Before you start
 
 For a complete standalone producer, use the [tested quickstart](/docs/quickstart/python/).
-It includes explicit development admission and the Node event-loop
-keepalive workaround. The fragments below describe APIs and assume the
+It runs an open development server (no enrollment configured) and the Node
+event-loop keepalive workaround. The fragments below describe APIs and assume the
 application owns its process lifecycle.
 
 ## AsterServer
@@ -29,7 +29,7 @@ import { HelloService } from './service.js';
 
 const server = new AsterServer({
   services: [new HelloService()],
-  allowAllConsumers: true, // Development example.
+  // No enrollment configured: an open development server.
   config: {
     logFormat: 'json',
   },
@@ -48,7 +48,7 @@ keepalive timer while native work is pending.
 
 | Lifecycle checkpoint | What your application does |
 | --- | --- |
-| Before `start()` | Load service definitions and generated metadata; select admission policy |
+| Before `start()` | Load service definitions and generated metadata; resolve the configuration, including any enrollment |
 | After `start()` | Read the ticket and make the running service available to callers |
 | While serving | Retain the server and process lifetime; finish or cancel application work |
 | During `close()` | Release subscriptions and other application resources before process exit |
@@ -58,20 +58,20 @@ keepalive timer while native work is pending.
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `services` | `object[]` | Required | Array of `@Service`-decorated instances |
-| `config` | `Partial<AsterConfig>` | `{}` | Override config values |
-| `identity` | `string` | `undefined` | Path to a `.aster-identity` TOML file |
-| `peer` | `string` | `undefined` | Peer name to load from the identity file |
-| `allowAllConsumers` | `boolean` | `false` | Open-gate mode (dev). Set `false` for trusted mode. |
+| `config` | `Partial<AsterConfig>` | `{}` | Overlaid on `AsterConfig.fromEnv()`; the `enrollment` section merges field by field |
+| `identity` | `string` | `undefined` | Path to a `.aster-identity` file whose `[node] secret_key` pins this node's key |
+| `peer` | `string` | `undefined` | Peer name for identity file lookup |
 | `interceptors` | `Interceptor[]` | `[]` | Server-side interceptors |
 
 ### Methods
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `start()` | `Promise<void>` | Start the server (create node, publish contracts, open admission) |
+| `start()` | `Promise<void>` | Start the server (create the node, install Enrollment when configured, publish contracts) |
 | `serve()` | `Promise<void>` | Block until the server is shut down (Ctrl+C in scripts) |
 | `close()` | `Promise<void>` | Graceful shutdown |
 | `localTransport()` | `LocalTransport` | In-process transport for testing |
+| `peerAttributes(peer)` | `Record<string, string>` | The attributes `requires` sees for a peer right now: its credential roles (`aster.role`) and claim attributes |
 
 ### Properties
 
@@ -79,6 +79,7 @@ keepalive timer while native work is pending.
 |----------|------|-------------|
 | `address` | `string` | `aster1...` ticket consumers connect to |
 | `running` | `boolean` | Whether the server is running |
+| `enrolled` | `boolean` | Whether the configuration installed Enrollment (`false` before `start()`) |
 | `registry` | `ServiceRegistry` | The service registry |
 | `config` | `AsterConfig` | Resolved configuration |
 
@@ -173,7 +174,7 @@ const rateLimit = new RateLimitInterceptor({ globalRps: 1000, perServiceRps: 500
 ```
 
 Configure interceptors using the [TypeScript API reference](/api/typescript/).
-Client retry policies and server admission have different responsibilities; a
+Client retry policies and server Enrollment have different responsibilities; a
 retry interceptor does not make a mutation idempotent.
 
 Deadlines are enforced by the shared Rust dispatch path using method and per-call settings. The TypeScript package does not export `DeadlineInterceptor` in TypeScript.
@@ -189,13 +190,48 @@ Calls can overlap across streams; protect mutable state against asynchronous
 interleaving. See [session-scoped services](/docs/concepts/session-scoped-services/)
 for factory and lifetime rules.
 
-## Admission, errors, and cleanup
+## Enrollment, errors, and cleanup
 
-Protected admission is the default. Use a provisioned identity and peer entry
-for credential-based deployments; the consumer-admission handshake verifies
-credentials before protected RPC access. `allowAllConsumers: true` is the
-explicit development setting. Method capability requirements still apply and
-must use verified attributes rather than caller-supplied metadata.
+A server with no enrollment configured is open: any peer may connect and call
+any method without `requires`. There is no "allow all" switch. To admit only
+enrolled nodes, configure Enrollment; nothing in the handlers changes:
+
+1. The Rust `aster` CLI produces the root, the fleet namespace and each node's
+   key and credential files ([`aster enroll node`](/docs/reference/cli/#aster-enroll-node)).
+2. `aster.toml` or `ASTER_*` variables point at them: `[trust] root_pubkey`
+   and `enrollment_credential`, `[network] secret_key_file`, and
+   `[enrollment] audience`, `fleet_namespace` and `state_path`.
+3. The server starts.
+
+```typescript
+import { AsterConfig, AsterServer } from '@aster-rpc/aster';
+
+// ASTER_ROOT_PUBKEY, ASTER_SECRET_KEY_FILE, ASTER_ENROLLMENT_CREDENTIAL,
+// ASTER_ENROLLMENT_AUDIENCE, ASTER_ENROLLMENT_FLEET_NAMESPACE,
+// ASTER_ENROLLMENT_STATE_PATH (or AsterConfig.fromFile('aster.toml'))
+const server = new AsterServer({
+  services: [new HelloService()],
+  config: AsterConfig.fromEnv(),
+});
+await server.start();
+```
+
+In code the same settings are `AsterConfig` fields: `{ rootPubkey,
+enrollmentCredentialFile, secretKeyFile, enrollment: { audience,
+fleetNamespace, statePath } }`. A missing or malformed value fails `start()`
+with an error naming the setting; the server never falls back to open.
+
+With Enrollment on, only nodes holding a credential from your root connect.
+Each peer's roles come from the `aster.role` claim of its verified credential,
+and `requires` is checked against them on every call with no application
+code. A root revocation (`aster enroll revoke`) refuses the peer's next call
+and closes its connection. Serve Enrollment-gated services over Iroh only: an
+HTTP caller has no enrollment identity. See the
+[configuration keys](/docs/reference/configuration/#enrollment-fields) and the
+[Mission Control walk-through](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities).
+The earlier consumer admission (`allowAllConsumers`, consumer credential
+files) is retired; see
+[migrating from consumer admission](/docs/concepts/trust-model/#migrate-from-consumer-admission).
 
 Throw an exported `RpcError` subtype for an intentional application failure.
 Unexpected handler errors become internal statuses. For streams, a terminal

@@ -35,10 +35,8 @@ patterns, or requirements can change that ID.
 
 ```csharp
 await using var server = await AsterServer.StartAsync(new AsterServerOptions {
-    Config = new AsterConfig {
-        BindAddr = "127.0.0.1:0", RelayMode = "disabled",
-        AllowAllConsumers = true // Local development only.
-    },
+    // No enrollment configured: an open server for local development.
+    Config = new AsterConfig { BindAddr = "127.0.0.1:0", RelayMode = "disabled" },
     Services = { service },
     HandlerTimeout = TimeSpan.FromSeconds(30)
 });
@@ -51,10 +49,11 @@ native cleanup completes before process exit.
 
 | Option | Meaning |
 | --- | --- |
-| `Config` | Node identity, storage, transport, and admission configuration |
+| `Config` | Node identity, storage, transport, and enrollment configuration |
 | `Services` | Service definitions to register |
 | `Codec` | Payload codec; Fory is the default |
-| `Gate` | Optional caller-owned admission gate |
+| `Gate` | Optional caller-owned Gate-0 policy for a server without enrollment |
+| `EnrollmentPolicy`, `EnrollmentRoles` | Override the configured admission policy and claim-to-role mapping |
 | `Interceptors` | Application request/response/error hooks |
 | `RingCapacity` | Native dispatch event ring; default 256 |
 | `MaxSessionsPerConnection` | Session cap; default 1024 |
@@ -63,7 +62,7 @@ native cleanup completes before process exit.
 
 `AsterConfig.FromEnv()` explicitly loads environment configuration. Set stable
 identity and storage paths before deploying; ephemeral defaults are useful for
-tests. Do not copy the tutorial's permissive admission into a protected service.
+tests. A server without enrollment configured is open to any peer that reaches it.
 
 ## Four handler patterns
 
@@ -107,16 +106,59 @@ state. Keep event callbacks short and nonblocking.
 
 ## Admission and method authorization
 
-Without a supplied gate, `AllowAllConsumers=true` selects open development
-mode and false selects protected admission. The .NET wrapper does
-not perform Python's credential enrollment workflow. Admit verified peer IDs
-through the gate, or implement the required non-RPC admission handler using
-`NonRpcConnection`. That handler owns the received connection.
+A server is open exactly when its configuration does not enable enrollment.
+There is no "allow all" switch. To admit only enrolled nodes, produce the
+root, the fleet namespace, and each node's key and credential files with the
+Rust `aster` CLI (see [`aster enroll node`](/docs/reference/cli/#aster-enroll-node)),
+point the configuration at them, and start the server:
+
+```toml
+[trust]
+root_pubkey = "<ROOT>"
+enrollment_credential = "server.cred"     # aster enroll node --out server.cred
+
+[network]
+secret_key_file = "server.key"            # aster key node generate --out server.key
+
+[enrollment]
+audience = "mission-control"
+fleet_namespace = "<FLEET>"
+state_path = "/var/lib/mc/enrollment.json"
+```
+
+```csharp
+var config = AsterConfig.FromToml("aster.toml"); // or AsterConfig.FromEnv()
+await using var server = await AsterServer.StartAsync(new AsterServerOptions {
+    Config = config, Services = { service }
+});
+```
+
+`config.IsEnrollmentEnabled` reports whether the server installs Enrollment.
+Once enabled, a missing or malformed value fails `StartAsync` with an error
+naming the setting; it never falls back to an open node. Enrollment owns
+Gate 0, so setting `Gate` together with enrollment is an `ArgumentException`.
+The keys and their `ASTER_*` variables are listed under
+[enrollment fields](/docs/reference/configuration/#enrollment-fields) and
+[trust fields](/docs/reference/configuration/#trust-fields).
 
 Method builders accept `requires: CapabilityRequirement.Role("operator")`;
-`.Requires(...)` sets a service-wide requirement. `server.SetPeerAttributes`
-bridges verified Iroh peer attributes into Rust's authorization checks. An
-untrusted metadata header is not evidence that its sender holds a role.
+`.Requires(...)` sets a service-wide requirement. A peer's roles come from the
+comma-separated `aster.role` claim of its verified credential (and any
+`[enrollment.roles]` mappings), so requirements work with no application code.
+Rust evaluates them on every call: a root revocation
+(`aster enroll revoke --peer <server>`) refuses the peer's next call and closes
+its connections. An untrusted metadata header is never a role.
+`server.SetPeerAttributes` remains an escape hatch for roles decided at
+runtime.
+
+`server.Enrollment` exposes `Status()`, `PeerClaims(peer)`, `CheckPeerAsync`
+and `NextRevocationAsync`; `server.Issuer` is set when
+`[enrollment.issuer] delegation_file` makes the server an online issuer. The
+[Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+walks through the operator steps; the
+[.NET changelog](https://github.com/aster-rpc/aster-rpc/blob/main/bindings/dotnet/CHANGELOG.md)
+and the [migration note](/docs/concepts/trust-model/#migrate-from-consumer-admission)
+cover servers that used the retired consumer admission.
 
 ## Deadlines and errors
 

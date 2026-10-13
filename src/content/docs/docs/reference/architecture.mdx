@@ -30,8 +30,9 @@ subsystems are new to you.
    and status return over the call stream; failures surface through the
    binding's error API.
 
-Admission must already have supplied a verified policy context for protected
-calls. Endpoint authentication alone supplies no application role. See the
+Enrollment must already have admitted the peer and supplied its verified
+roles for protected calls; the dispatcher reads them on every call. Endpoint
+authentication alone supplies no application role. See the
 [trust model](/docs/concepts/trust-model/) for allowed and denied requests.
 
 ## SDK layers
@@ -50,7 +51,7 @@ For example, the Python server uses Rust dynamic dispatch for header decoding, m
 
 <ProtocolMap />
 
-The Iroh router selects a protocol handler using the connection's ALPN. RPC, admission, blobs, documents, and gossip can share an endpoint identity and network configuration. Different ALPNs use separate QUIC connections; an RPC connection does not carry blob or gossip streams.
+The Iroh router selects a protocol handler using the connection's ALPN. RPC, enrollment, blobs, documents, and gossip can share an endpoint identity and network configuration. Different ALPNs use separate QUIC connections; an RPC connection does not carry blob or gossip streams.
 
 The core's `AsterQueueHandler` routes custom-protocol connections into a bounded channel. The shared Rust RPC runtime accepts and dispatches RPC traffic. Applications can also register custom protocols through the native APIs.
 
@@ -83,9 +84,9 @@ Session-scoped services use connection-scoped session IDs across call streams. T
 
 ## Deployment identity
 
-A node's secret key determines its endpoint identity. Enrollment credentials and method capability requirements provide deployment authorization under the configured root key. Operator profiles and identity files are configuration mechanisms; they must be protected according to the keys and credentials they contain.
+A node's secret key determines its endpoint identity. Enrollment credentials, issued by the configured root for that key, and method capability requirements provide deployment authorization. The high-level servers in every language install Enrollment from the same `[trust]` and `[enrollment]` configuration and run it in the Rust core. Operator profiles, key files and credential files are configuration mechanisms; they must be protected according to the keys and credentials they contain.
 
-Development settings are permissive. Read the [trust model](/docs/concepts/trust-model/) and [configuration reference](/docs/reference/configuration/) before deploying access-controlled services.
+A server with no enrollment configured is open, as in the development examples. Read the [trust model](/docs/concepts/trust-model/) and [configuration reference](/docs/reference/configuration/) before deploying access-controlled services.
 
 
 ## Data and consistency

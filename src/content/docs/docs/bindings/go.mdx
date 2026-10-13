@@ -48,6 +48,7 @@ The binding delegates canonical contract encoding and hashing to Rust.
 | --- | --- |
 | Calls | Pass `context.Context` for deadlines and cancellation |
 | Servers and clients | `StartServer` and `StartClient`; close owned resources |
+| Admission | Enrollment from `[trust]` and `[enrollment]` configuration; open when not configured |
 | Payloads | Fory XLANG, compatible mode, reference tracking disabled |
 | Logs | Rust events bridge to `log/slog` |
 | Metrics and traces | Shared Rust observability pipeline |

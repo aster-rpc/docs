@@ -10,6 +10,11 @@ Python field names and constructor behavior are not a cross-language schema.
 Use the [Rust guide](/docs/bindings/rust/) for Cargo features and builders,
 or the [language index](/docs/reference/compatibility/) for another binding.
 
+The [`[trust]` and `[enrollment]` settings](#trust-fields) are the exception:
+every binding reads the same TOML keys and `ASTER_*` environment variables,
+with the same defaults and validation, through the Rust loader. Code-level
+field names follow each language's conventions.
+
 See [operating a node](/docs/guides/operations/) for identity, storage,
 admission, and shutdown decisions before choosing individual settings.
 
@@ -17,9 +22,10 @@ admission, and shutdown decisions before choosing individual settings.
 
 For a worker that must retain its endpoint identity and stored data after a
 restart, preserve both a stable secret key and persistent storage. A storage
-directory alone does not establish the application's trust policy. For protected
-consumer admission, also supply the independent root public key and explicitly
-set `allow_all_consumers=False` on the high-level server.
+directory alone does not establish the application's trust policy. To admit
+only enrolled nodes, also configure [enrollment](#enrollment-fields): the
+independent root public key, the fleet audience and namespace, and this node's
+credential. Without it the server is open.
 
 `AsterConfig.from_file()` loads defaults, then TOML, then `ASTER_*` environment
 overrides. `AsterConfig.from_env()` loads defaults and environment values without
@@ -38,25 +44,24 @@ config = AsterConfig.from_env()
 # Load from TOML file, with env var overrides
 config = AsterConfig.from_file("aster.toml")
 
-# Inline development settings (permissive admission)
-config = AsterConfig(allow_all_consumers=True)
+# Inline settings: no enrollment configured, so the node is open
+config = AsterConfig()
 ```
 
 ## Resolve high-level wrapper inputs
 
 | Input | Resolution |
 | --- | --- |
-| Identity file path | Explicit `identity=` overrides `config.identity_file`; otherwise the current directory's `.aster-identity` may be detected |
-| Root public key | Explicit wrapper argument, then selected identity peer entry, then config root fields |
+| Identity file path | Explicit `identity=` overrides `config.identity_file`; otherwise the current directory's `.aster-identity` may be detected. It supplies only a node key |
+| Root public key | Explicit `root_pubkey=` argument, then config root fields |
 | Consumer destination | `address=`, then `endpoint_addr=`, then `config.endpoint_addr` |
-| Consumer credential | Explicit credential file, then selected identity peer credential, then config credential file |
-| Server permissive flags | Explicit wrapper argument, then config value; development-mode handling can open consumer admission |
+| Client credential | `AsterClient(enrollment_credential_file=...)`, then config credential fields; setting either enables enrollment |
+| Enrollment | Enabled by configuration only (`config.is_enrollment_enabled`); there is no wrapper flag that opens or closes a server |
 
-An identity file's embedded root is configuration input, not independent proof
-that the root is trusted. Provision and check it through your deployment's
-trusted path. Inspect both the configuration object and the wrapper arguments
-when diagnosing a surprising result; `print_config()` reports the object rather
-than every later wrapper decision.
+Provision the root public key through your deployment's trusted path. Inspect
+both the configuration object and the wrapper arguments when diagnosing a
+surprising result; `print_config()` reports the object rather than every later
+wrapper decision.
 
 Python `AsterServer` and `AsterClient` also merge the node identity. A config
 `secret_key` takes precedence over the identity file's node key. An explicit
@@ -68,14 +73,100 @@ Low-level configuration alone does not apply every wrapper default.
 
 ### Trust fields
 
-| Field | Type | Default | Env var | Description |
+Precedence is defaults, then TOML (`from_file`), then environment, then values
+set in code. Root and identity material lives in `[trust]`.
+
+| Field | TOML `[trust]` | Env var | Description |
+|-------|----------------|---------|-------------|
+| `root_pubkey` | `root_pubkey` | `ASTER_ROOT_PUBKEY` (hex) | 32-byte ed25519 root public key: the root Enrollment trusts. Required once enrollment is enabled. |
+| `root_pubkey_file` | `root_pubkey_file` | `ASTER_ROOT_PUBKEY_FILE` | File containing the root public key (hex, or JSON with `"public_key"`). If both are set they must agree. A configured file that does not exist is an error. |
+| `next_root_commitment` | `next_root_commitment` | `ASTER_NEXT_ROOT_COMMITMENT` | Root rotation pin (64 hex) from `aster trust init` / `aster trust show`. Without it every root rotation statement is refused. |
+| `root_seq` | `root_seq` | `ASTER_ROOT_SEQ` | Number of root rotations applied to reach the configured root. |
+| `root_rotations` | `root_rotations = [..]` | `ASTER_ROOT_ROTATIONS` (comma-separated) | Applied rotation statements, oldest first. Requires `next_root_commitment`. |
+| `enrollment_credential_file` | `enrollment_credential` | `ASTER_ENROLLMENT_CREDENTIAL` | This node's credential chain file, written by [`aster enroll node --out`](/docs/reference/cli/#aster-enroll-node). Setting it enables enrollment. |
+| `enrollment_credential_chain` | `enrollment_credential_chain` | `ASTER_ENROLLMENT_CREDENTIAL_CHAIN` | The chain inline; wins over the file. A value that is not a chain is refused. |
+
+The root key and rotation pin alone do not enable enrollment, because
+coordination also uses the root.
+
+### Enrollment fields
+
+Python groups these in `config.enrollment` (`aster.EnrollmentConfig`, with
+`EnrollmentLimits` and `RoleMappingConfig`). Durations given as strings are
+`<n>s`, `m`, `h` or `d`; a bare number is seconds, and zero is refused.
+
+| Field | TOML | Env var | Default | Description |
 |-------|------|---------|---------|-------------|
-| `root_pubkey` | `bytes` or `None` | `None` | `ASTER_ROOT_PUBKEY` (hex) | 32-byte ed25519 root public key. The deployment trust anchor. Takes precedence over `root_pubkey_file` within the config object. |
-| `root_pubkey_file` | `str` or `None` | `None` | `ASTER_ROOT_PUBKEY_FILE` | Path to a file containing the root public key (hex string or JSON with `"public_key"` field). |
-| `enrollment_credential_file` | `str` or `None` | `None` | `ASTER_ENROLLMENT_CREDENTIAL` | Path to a root-signed consumer credential. A selected identity peer can supply the credential instead. |
-| `enrollment_credential_iid` | `str` or `None` | `None` | `ASTER_ENROLLMENT_CREDENTIAL_IID` | Cloud Instance Identity Document token. Required when the credential's policy includes `aster.iid_*` attributes. |
-| `allow_all_consumers` | `bool` | `False` | `ASTER_ALLOW_ALL_CONSUMERS` | Skip consumer admission gate. Set `true` for development. |
-| `allow_all_producers` | `bool` | `True` | `ASTER_ALLOW_ALL_PRODUCERS` | Skip producer admission gate. Python currently supports only `True`. |
+| `enabled` | `[enrollment] enabled` | `ASTER_ENROLLMENT_ENABLED` | unset | Force enrollment on or off; see [enablement](#enablement). |
+| `audience` | `[enrollment] audience` | `ASTER_ENROLLMENT_AUDIENCE` | — | Fleet audience. Credentials must name it. Required. |
+| `fleet_namespace` | `[enrollment] fleet_namespace` | `ASTER_ENROLLMENT_FLEET_NAMESPACE` | — | Fleet policy namespace (64 hex), from `aster enroll namespace create`. Required. |
+| `state_path` | `[enrollment] state_path` | `ASTER_ENROLLMENT_STATE_PATH` | `<storage path>/enrollment.json` | Durable denials and revision watermarks. A server with neither this nor a storage path refuses to start; a client uses a temporary directory removed when it closes. |
+| `replicas` | `[enrollment] replicas = [..]` | `ASTER_ENROLLMENT_REPLICAS` (comma-separated) | `[]` | `aster1…` tickets or 64-hex node IDs of policy replicas. Empty on a server means it holds the fleet namespace itself and the root publishes into it. |
+| `policy` | `[enrollment] policy` (string or inline table) | `ASTER_ENROLLMENT_POLICY` (JSON) | `"tolerate_stale_policy"` | [Admission policy](#admission-policy). |
+| `require_synchronized_clock` | `[enrollment] require_synchronized_clock` | `ASTER_ENROLLMENT_REQUIRE_SYNCHRONIZED_CLOCK` | `false` | Refuse to start on an unsynchronized clock (Linux). |
+| `activation_leeway_secs` | `[enrollment] activation_leeway_secs` | `ASTER_ENROLLMENT_ACTIVATION_LEEWAY_SECS` | `60` | Leeway for credential issue and not-before times, 0–300 seconds. Expiry has no leeway. |
+| `limits.handshake_timeout_ms`, `step_timeout_ms`, `policy_timeout_ms`, `reconciliation_interval_ms`, `max_admitted_peers`, `sync_timeout_ms` | `[enrollment.limits]` same names | `ASTER_ENROLLMENT_<NAME>`, for example `ASTER_ENROLLMENT_SYNC_TIMEOUT_MS` | Enrollment defaults; sync 15 000 ms | Handshake and policy limits. `sync_timeout_ms` bounds enrolling with, and synchronizing from, a replica or server. |
+| `roles.attribute` | `[enrollment.roles] attribute` | `ASTER_ENROLLMENT_ROLE_ATTRIBUTE` | `"aster.role"` | Claim attribute listing the peer's roles; `""` disables it. |
+| `roles.scopes_as_roles` | `[enrollment.roles] scopes_as_roles` | `ASTER_ENROLLMENT_SCOPES_AS_ROLES` | `false` | Each verified scope is also a role. |
+| `roles.scopes`, `roles.tags` | `[enrollment.roles.scopes]`, `[enrollment.roles.tags]`: `name = ["role", ...]` or `"a,b"` | — | `{}` | Map a verified scope or tag to roles. |
+| `roles.include_attributes` | `[enrollment.roles] include_attributes` | `ASTER_ENROLLMENT_INCLUDE_ATTRIBUTES` | `true` | Pass the credential's other attributes to handlers as caller attributes. |
+| `issuer_delegation_file` | `[enrollment.issuer] delegation_file` | `ASTER_ENROLLMENT_ISSUER_DELEGATION_FILE` | — | Server only: run an online issuer with this delegation chain (from `aster enroll delegate`) and serve credential renewals. A client with it set is refused. |
+| `issuer_lifetime_secs` | `[enrollment.issuer] lifetime` (seconds or `"24h"`) | `ASTER_ENROLLMENT_ISSUER_LIFETIME` | 24 h | Lifetime of credentials the issuer signs, shortened to what the delegation allows. |
+| `renew_from` | `[enrollment] renew_from` | `ASTER_ENROLLMENT_RENEW_FROM` | — | Issuer (ticket or node ID) to renew this node's credential from. |
+| `renew` | `[enrollment] renew` | `ASTER_ENROLLMENT_RENEW` | automatic | `false` disables renewal. |
+| `synchronize` | `[enrollment] synchronize` | `ASTER_ENROLLMENT_SYNCHRONIZE` | `true` | Client: synchronize the fleet namespace the server offers, so the client also learns revocations of the server. |
+
+#### Enablement
+
+Enrollment is on when `enabled` is set to `true`, or, when `enabled` is unset,
+when an audience, a fleet namespace, an issuer delegation or a credential is
+configured. Once on, every value is validated before the node starts; a missing
+or malformed value fails `start()` or `connect()` with an error naming the
+setting. Nothing falls back to an open node. With enrollment off the server is
+open: there is no setting that admits every peer to an enrolled server.
+
+A client with enrollment on enrolls with the server before its first call. The
+server verifies the client's credential and the client verifies the server's.
+A client renews from `renew_from`, or from the server when the server signed
+its credential, unless `renew = false`.
+
+### Admission policy
+
+`policy` selects which verified credentials are admitted. The default,
+`"tolerate_stale_policy"`, admits any valid credential from the root for the
+audience, minus every known revocation. It is the only default that works for a
+server that holds the fleet namespace itself. Known revocations always deny;
+policy cannot override them.
+
+A policy is a tree of `all_of`, `any_of` and `none_of` (non-empty arrays) over
+`source_cidr`, `audience`, `scope`, `tag`, `attribute_equals {key, value: {type, value}}`,
+`issued_by` (64 hex), `max_credential_age_secs`,
+`policy_synchronized_within {max_age_secs, require_root}`, and the strings
+`"tolerate_stale_policy"` and `"require_registration"`. Unknown nodes and
+fields are errors.
+
+```toml
+[enrollment]
+policy = { all_of = [{ scope = "ops" }, "tolerate_stale_policy"] }
+```
+
+### Roles from claims
+
+With enrollment, a caller's roles are computed from its verified credential on
+every call:
+
+- the comma-separated values of the `roles.attribute` claim (default
+  `aster.role`), plus every verified scope when `scopes_as_roles` is set, plus
+  the roles that `roles.scopes` and `roles.tags` map its scopes and tags to;
+- the result is the caller's `aster.role`, which method `requires` declarations
+  are checked against;
+- with `include_attributes`, the credential's other attributes reach handlers
+  as caller attributes. A claim named `aster.role` is never passed through, so
+  only this mapping assigns roles.
+
+Because roles are read per call, a revocation, renewal or root promotion takes
+effect on the next call with no application code. Callers over HTTP never get
+enrollment roles.
 
 ### Connect fields (consumer-side)
 
@@ -105,7 +196,7 @@ Low-level configuration alone does not apply every wrapper default.
 | `relay_mode` | `str` or `None` | `None` | `ASTER_RELAY_MODE` | Relay server mode: `"default"`, `"disabled"`, or a custom relay URL. |
 | `bind_addr` | `str` or `None` | `None` | `ASTER_BIND_ADDR` | Local bind address (e.g. `"0.0.0.0:9000"`). |
 | `enable_monitoring` | `bool` | `False` | `ASTER_ENABLE_MONITORING` | Enable endpoint monitoring/metrics. |
-| `enable_hooks` | `bool` | `False` | `ASTER_ENABLE_HOOKS` | Enable connection hooks (Gate 0). Auto-set when admission is active. |
+| `enable_hooks` | `bool` | `False` | `ASTER_ENABLE_HOOKS` | Enable connection hooks (Gate 0). With enrollment configured, `AsterServer` and `AsterClient` turn hooks on in fail-closed mode themselves. |
 | `hook_timeout_ms` | `int` | `5000` | `ASTER_HOOK_TIMEOUT_MS` | Timeout for hook decisions in milliseconds. |
 | `clear_ip_transports` | `bool` | `False` | `ASTER_CLEAR_IP_TRANSPORTS` | Disable direct IP transports. |
 | `clear_relay_transports` | `bool` | `False` | `ASTER_CLEAR_RELAY_TRANSPORTS` | Disable relay transports. |
@@ -136,19 +227,24 @@ These fields map to iroh/noq QUIC transport configuration. They are all optional
 
 | Field | Type | Default | Env var | Description |
 |-------|------|---------|---------|-------------|
-| `identity_file` | `str` or `None` | `None` | `ASTER_IDENTITY_FILE` | Path to `.aster-identity` TOML file. Defaults to `.aster-identity` in the current working directory if it exists. |
+| `identity_file` | `str` or `None` | `None` | `ASTER_IDENTITY_FILE` | Path to an `.aster-identity` TOML file supplying a node key. Defaults to `.aster-identity` in the current working directory if it exists. It does not supply enrollment credentials. |
 
 ## TOML file format
 
-The optional example below shows selected sections. Replace the destination
-placeholder before using it for a consumer. Persist the node-key file as well
-as the storage directory. Additional settings use `[health]` and `[logging]`.
+The optional example below shows selected sections. Replace the placeholders
+before using it. Persist the node-key file, the storage directory and the
+enrollment state. Additional settings use `[health]` and `[logging]`. Omit
+`[enrollment]` and the credential for an open development node.
 
 ```toml
 [trust]
-root_pubkey_file = "~/.aster/root_pub.key"
-allow_all_consumers = false
-allow_all_producers = true
+root_pubkey = "<root public key, 64 hex>"   # aster key root show
+enrollment_credential = "/var/lib/aster/node.cred"   # aster enroll node --out
+
+[enrollment]
+audience = "<fleet audience>"
+fleet_namespace = "<fleet namespace, 64 hex>"   # aster enroll namespace create
+state_path = "/var/lib/aster/enrollment.json"
 
 [connect]
 endpoint_addr = "<producer aster1 address>"
@@ -179,11 +275,16 @@ than a shell script. Set only the values your application needs. Boolean values 
 ```text
 # Trust
 ASTER_ROOT_PUBKEY=<64-char hex string>
-ASTER_ROOT_PUBKEY_FILE=~/.aster/root_pub.key
-ASTER_ENROLLMENT_CREDENTIAL=consumer.token
-ASTER_ENROLLMENT_CREDENTIAL_IID=<cloud IID token>
-ASTER_ALLOW_ALL_CONSUMERS=false
-ASTER_ALLOW_ALL_PRODUCERS=true
+ASTER_ROOT_PUBKEY_FILE=/etc/aster/root.pub
+ASTER_ENROLLMENT_CREDENTIAL=/var/lib/aster/node.cred
+
+# Enrollment
+ASTER_ENROLLMENT_AUDIENCE=<fleet audience>
+ASTER_ENROLLMENT_FLEET_NAMESPACE=<64-char hex string>
+ASTER_ENROLLMENT_STATE_PATH=/var/lib/aster/enrollment.json
+ASTER_ENROLLMENT_REPLICAS=<aster1 ticket>,<node id>
+ASTER_ENROLLMENT_POLICY='"tolerate_stale_policy"'
+ASTER_ENROLLMENT_RENEW_FROM=<issuer ticket or node id>
 
 # Connect
 ASTER_ENDPOINT_ADDR=<base64 NodeAddr>
@@ -219,42 +320,15 @@ ASTER_TRANSPORT_ENABLE_SEGMENTATION_OFFLOAD=true
 ASTER_IDENTITY_FILE=.aster-identity
 ```
 
-## `.aster-identity` file format
+## `.aster-identity` file
 
-The `.aster-identity` file is a TOML file generated by `aster enroll node`. It contains the node's secret key and one or more peer enrollment entries.
-This schematic example is not a signed credential; generate real entries with
-the [CLI enrollment command](/docs/reference/cli/#aster-enroll-node):
-
-```toml
-[node]
-secret_key = "<base64-encoded 32-byte secret key>"
-
-[[peers]]
-name = "billing-producer"
-role = "producer"
-root_pubkey = "<64-char hex>"
-type = "policy"
-expires_at = 1893456000 # illustrative; issue a credential for your policy
-endpoint_id = "<64-char hex>"
-attributes = {}
-signature = "<hex-encoded signature>"
-
-[[peers]]
-name = "analytics-consumer"
-role = "consumer"
-root_pubkey = "<64-char hex>"
-type = "policy"
-expires_at = 1893456000 # illustrative; issue a credential for your policy
-attributes = {}
-signature = "<hex-encoded signature>"
-```
-
-`AsterServer` and `AsterClient` auto-detect this file in the current working directory. Use `identity=` to point to a specific file, and `peer=` to select a peer entry by name:
-
-```python
-server = AsterServer(services=[...], identity=".aster-identity", peer="billing-producer")
-client = AsterClient(identity=".aster-identity", peer="analytics-consumer")
-```
+`AsterServer` and `AsterClient` read an optional `.aster-identity` TOML file in
+the current working directory, or the file named by `identity=` or
+`identity_file`, for a node key in its `[node]` section. Its `[[peers]]`
+entries are not enrollment credentials: issue a credential with
+[`aster enroll node`](/docs/reference/cli/#aster-enroll-node) and point
+`enrollment_credential` at it. Prefer `secret_key_file` for new deployments;
+the key file is shared with the Rust SDK and every binding.
 
 ## Debugging configuration
 
@@ -270,10 +344,19 @@ Output:
 ```
   [trust]
     root_pubkey                 : <not set>                          (default)
-    root_pubkey_file            : ~/.aster/root_pub.key              (ASTER_ROOT_PUBKEY_FILE)
-    enrollment_credential_file  : <not set>                          (default)
-    allow_all_consumers         : True                               (ASTER_ALLOW_ALL_CONSUMERS)
-    allow_all_producers         : True                               (default)
+    root_pubkey_file            : /etc/aster/root.pub                (ASTER_ROOT_PUBKEY_FILE)
+    next_root_commitment        : <not set>                          (default)
+    root_seq                    : 0                                  (default)
+    enrollment_credential_file  : ****...er/node.cred                (ASTER_ENROLLMENT_CREDENTIAL)
+    enrollment_credential_chain : <not set>                          (default)
+  [enrollment]
+    enabled                     : True                               (ASTER_ENROLLMENT_*)
+    audience                    : mission-control                    (ASTER_ENROLLMENT_*)
+    fleet_namespace             : 3f1c…                              (ASTER_ENROLLMENT_*)
+    state_path                  : /var/lib/aster/enrollment.json     (ASTER_ENROLLMENT_*)
+    replicas                    : <none>                             (ASTER_ENROLLMENT_*)
+    issuer_delegation_file      : <not set>                          (ASTER_ENROLLMENT_*)
+    renew_from                  : <not set>                          (ASTER_ENROLLMENT_*)
   [connect]
     endpoint_addr               : aGVsbG8gd29ybGQ...                 (ASTER_ENDPOINT_ADDR)
   [network]
@@ -286,7 +369,8 @@ Output:
     path                        : <in-memory>                        (default)
 ```
 
-Sensitive fields (`secret_key`, `enrollment_credential_file`) are masked in the output. The `root_pubkey` is public and shown in full.
+The output above is abridged. Sensitive fields (`secret_key`,
+`enrollment_credential_file`, `enrollment_credential_chain`) are masked. The `root_pubkey` is public and shown in full.
 
 For JSON output, pass `json=True`:
 
@@ -312,15 +396,16 @@ mask = true
 
 See the [Observability guide](/docs/guides/observability) for full details on structured logging, OTel metrics, and distributed tracing.
 
-## Dev mode auto-detection
+## Open and enrolled servers
 
-The high-level Python runtime can generate an ephemeral root during root
-resolution. Development-mode admission handling belongs to `AsterServer`,
-rather than to the configuration object's constructor. With an ephemeral
-configured root and no explicit `allow_all_consumers=` argument or root-key
-file, the server opens consumer admission:
+A server is open exactly when enrollment is not configured: any peer that can
+reach it may connect and call methods without a requirement. Use that for local
+development only. There is no ephemeral development root and no "allow all"
+setting; to protect a server, configure enrollment as above. An application
+that must never start open can check `config.is_enrollment_enabled` before
+starting, as the Mission Control `--auth` examples do.
 
-- `AsterServer` sets `allow_all_consumers=True` so consumers can connect without credentials.
-- A development-mode message is logged: `"Dev mode: allow_all_consumers=True (ephemeral root key)."`
-
-To require consumer enrollment, configure a trusted root public-key file and pass `allow_all_consumers=False` explicitly to the server. Configuring a root key does not override an explicit permission to allow all consumers. Review the [trust model](/docs/concepts/trust-model/) before deployment.
+Earlier releases used `allow_all_consumers`, `allow_all_producers` and
+`enrollment_credential_iid`. They are removed; see
+[migrating from consumer admission](/docs/concepts/trust-model/#migrate-from-consumer-admission).
+Review the [trust model](/docs/concepts/trust-model/) before deployment.

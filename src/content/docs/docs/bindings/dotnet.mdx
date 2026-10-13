@@ -64,6 +64,13 @@ Coordination mutations return durable results that require explicit
 acknowledgement after application handling. Restore unresolved work from the
 same client journal rather than creating a new client to repeat the mutation.
 
+## Admission
+
+`AsterServer` and `AsterClient` install Enrollment from the `[trust]` and
+`[enrollment]` configuration (`AsterConfig.FromToml` or `FromEnv`); without it
+a server is open. Roles in each peer's credential reach `CapabilityRequirement`
+checks on every call. See [.NET server](/docs/bindings/dotnet/server/#admission-and-method-authorization).
+
 ## Telemetry
 
 Rust owns exporters, metrics, and tracing. The binding bridges Rust log events

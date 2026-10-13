@@ -10,7 +10,7 @@ import MermaidDiagram from '@components/MermaidDiagram.astro';
 
 Use a typed Python client when an application knows the service contract, or the CLI shell when an operator needs to inspect a peer. Raw transport is an integration surface for tools that already manage the protocol and codecs.
 
-First run the [Python first service](/docs/quickstart/python/) and keep its producer running. The snippets use that shared service module and a real producer address in place of `aster1...`. For other languages, follow the corresponding [client reference](/docs/bindings/); the admission sequence below describes the Python high-level client.
+First run the [Python first service](/docs/quickstart/python/) and keep its producer running. The snippets use that shared service module and a real producer address in place of `aster1...`. For other languages, follow the corresponding [client reference](/docs/bindings/); the connection sequence below describes the Python high-level client.
 
 | Approach | When to use | Needs local types? |
 |----------|------------|-------------------|
@@ -44,10 +44,10 @@ The consumer needs:
 
 ### How it works
 
-1. `AsterClient` connects to the producer's admission endpoint
-2. The admission response lists available services (name, version, contract_id)
+1. `AsterClient` enrolls with the producer when enrollment is configured, then opens the `aster/1` connection
+2. The producer's `aster.ops.NodeInfo` lists available services (name, version, contract_id)
 3. `client.client(HelloService)` matches the local class to the remote service by name + version
-4. A QUIC connection opens on `aster/1` and a typed `ServiceClient` is returned
+4. A typed `ServiceClient` is returned over that connection
 5. Method calls serialize via Fory XLANG → send frame → receive frame → deserialize
 
 ### Getting the types
@@ -66,21 +66,31 @@ For internal services, the types often live in a shared module imported by both 
 
 ### Identity and credentials
 
-For dev mode (open gate), just set the address:
+Against a producer without enrollment configured (an open server), just set
+the address:
 
 ```bash
 ASTER_ENDPOINT_ADDR="<addr>" python consumer.py
 ```
 
-For production, use an `.aster-identity` file:
+Against a producer with enrollment configured, the client needs its own node
+key and an enrollment credential for it, plus the producer's root, audience,
+and fleet namespace. The root operator issues the key and credential with the
+Rust `aster` CLI ([`aster enroll node`](/docs/reference/cli/#aster-enroll-node));
+the client code does not change:
 
 ```bash
-# Generate with the CLI:
-aster enroll node --profile prod --role consumer --name my-consumer
-
-# Then just run -- the identity file provides everything:
+ASTER_ROOT_PUBKEY=<root> \
+ASTER_ENROLLMENT_AUDIENCE=<fleet audience> \
+ASTER_ENROLLMENT_FLEET_NAMESPACE=<fleet namespace> \
+ASTER_SECRET_KEY_FILE=consumer.key \
+ASTER_ENROLLMENT_CREDENTIAL=consumer.cred \
 ASTER_ENDPOINT_ADDR="<addr>" python consumer.py
 ```
+
+The same settings can live in `[trust]`, `[network]` and `[enrollment]` of an
+`aster.toml`; see [enrollment fields](/docs/reference/configuration/#enrollment-fields).
+The credential's `aster.role` claim decides which methods succeed.
 
 See [AsterClient](/docs/bindings/python/client) for the full Python API reference.
 
@@ -91,6 +101,11 @@ The Aster shell connects to any peer and lets you browse services, inspect contr
 ```bash
 # Connect to a producer
 aster shell <endpoint-addr>
+
+# Connect to an enrolled producer: --rcan takes the credential chain file;
+# set ASTER_ROOT_PUBKEY, ASTER_ENROLLMENT_AUDIENCE, ASTER_ENROLLMENT_FLEET_NAMESPACE
+# and ASTER_SECRET_KEY_FILE as for the typed client
+aster shell <endpoint-addr> --rcan consumer.cred
 
 # Or explore in demo mode (no live peer needed)
 aster shell --demo
@@ -133,8 +148,8 @@ package.
 
 The shell reads the service contract from the producer's registry:
 
-1. Admission response includes a **registry ticket** (read-only iroh-docs share)
-2. The shell joins the registry doc and reads `ArtifactRef` entries
+1. The producer's `aster.ops.NodeInfo` advertises its **registry namespace** (`aster.registry_namespace`)
+2. The shell joins the registry doc read-only and reads `ArtifactRef` entries
 3. Each ArtifactRef points to a blob collection containing `manifest.json`
 4. The manifest has full method schemas: names, patterns, field definitions with types and defaults
 5. Tab completion and interactive prompting work from this metadata
@@ -161,7 +176,7 @@ For advanced use cases -- custom tooling, testing, or building clients in langua
 from aster import IrohTransport, ForyCodec, SerializationMode
 from hello_service import HelloRequest, HelloResponse
 
-# Use an existing admitted Iroh connection; register both payload types.
+# Use an existing aster/1 Iroh connection; register both payload types.
 codec = ForyCodec(
     mode=SerializationMode.XLANG, types=[HelloRequest, HelloResponse],
 )
@@ -175,20 +190,24 @@ result = await transport.unary(
 )
 ```
 
-This is an API fragment: an admitted `connection` to the matching server must already exist. This Python transport accepts a request object and encodes it with the configured codec; the lower-level native RPC API accepts bytes. Close the transport and its owning node when finished. The raw transport still requires serializable request/response types. For invocation without local type definitions, use the shell or fetch the manifest and construct compatible payload types from its field definitions.
+This is an API fragment: an `aster/1` `connection` to the matching server must already exist, opened after enrollment when the server requires it. This Python transport accepts a request object and encodes it with the configured codec; the lower-level native RPC API accepts bytes. Close the transport and its owning node when finished. The raw transport still requires serializable request/response types. For invocation without local type definitions, use the shell or fetch the manifest and construct compatible payload types from its field definitions.
 
-## Python high-level admission flow
+## Python high-level connection flow
 
-Python `AsterClient` runs consumer admission before returning its high-level service client. Native Rust, Go, and .NET direct RPC connections do not universally run this Python discovery handshake; applications must configure the admission and attribute-verification path their server requires.
+Python `AsterClient.connect()` enrolls (when configured), opens the RPC
+connection, and reads the producer's advertised services before returning.
+Rust, Go, Java and .NET `AsterClient`s enroll the same way from the same
+configuration; their typed calls do not need the service listing.
 
-<MermaidDiagram source={"sequenceDiagram\n    participant C as Consumer\n    participant P as Producer\n    C->>P: QUIC connect (aster.consumer_admission)\n    C->>P: credential (or empty for dev mode)\n    P->>P: verify / auto-admit\n    P-->>C: services list + registry ticket\n    C->>P: QUIC connect (aster/1)\n    C->>P: RPC calls\n"} />
+<MermaidDiagram source={"sequenceDiagram\n    participant C as Consumer\n    participant P as Producer\n    opt enrollment configured\n    C->>P: QUIC connect (aster.enrollment/1)\n    C->>P: credential chain\n    P-->>C: credential chain\n    Note over C,P: each side verifies the other against the root\n    end\n    C->>P: QUIC connect (aster/1)\n    C->>P: aster.ops.NodeInfo\n    P-->>C: services + registry namespace\n    C->>P: RPC calls (roles from the credential, checked per call)\n"} />
 
-The admission response gives the consumer:
-- **services** -- list of available services with name, version, contract_id
-- **registry_ticket** -- read-only doc ticket for full contract metadata
-- **root_pubkey** -- for independent credential verification
-
-Even in dev mode (open gate), the admission handshake runs to discover services.
+The enrollment handshake is reciprocal: the producer verifies the client's
+credential and the client verifies the producer's. The client also
+synchronizes the fleet namespace the producer offers, so it learns
+revocations, and renews its credential from the producer when the producer
+signed it. A producer that does not advertise services still serves typed
+clients. Without enrollment configured, the client connects to `aster/1`
+directly; a producer with enrollment refuses that node.
 
 ## Error handling
 
@@ -196,7 +215,8 @@ Python callers can encounter the errors below. CLI tools report failures through
 
 | Error | Meaning |
 |-------|---------|
-| `PermissionError` | Admission denied (invalid credential, wrong root key) |
+| `AdmissionDeniedError` (a `PermissionError`) | The producer did not admit this client: no credential, a credential from another root or audience, or a revoked node |
+| `ValueError` | Enrollment configuration incomplete or malformed; raised before the node starts |
 | `LookupError` | Service not offered by this producer |
 | `RpcError` | Call failed (check `e.code`: NOT_FOUND, DEADLINE_EXCEEDED, INTERNAL, etc.) |
 | `ConnectionError` | QUIC connection lost |
@@ -217,7 +237,7 @@ except RpcError as e:
 
 A successful first-service call prints `Hello, World!`. If connection succeeds but the service lookup fails, compare its name, version, and contract metadata with the producer. If a method returns `PERMISSION_DENIED`, inspect the verified caller attributes and that method's requirement. A transport connection and a service listing do not prove method authorization.
 
-Before using protected credentials in an application, repeat the call with an intentionally unauthorized principal and confirm rejection at the server. A timeout leaves a mutating operation's outcome uncertain; reconcile application state before retrying it.
+Before relying on enrollment in an application, repeat the call with a credential lacking the method's role and confirm `PERMISSION_DENIED` at the server. After a root revocation (`aster enroll revoke`), the next call is refused and the connection closes. A timeout leaves a mutating operation's outcome uncertain; reconcile application state before retrying it.
 
 ## Next steps
 

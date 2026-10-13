@@ -91,7 +91,7 @@ in its own environment using the [CLI reference](/docs/reference/cli/):
 aster --help
 ```
 
-The framework gives you `from aster import ...` for your service code. The CLI gives you `aster shell`, `aster trust keygen`, `aster enroll node`, and `aster contract gen-client` -- the operator tools you'll use throughout this guide.
+The framework gives you `from aster import ...` for your service code. The Python CLI gives you `aster shell` and `aster contract gen-client`. Chapter 5 also uses the separate [Rust `aster` CLI](/docs/reference/cli/#rust-cli-keys-trust-and-enrollment) to issue credentials.
 
 **Requirements:** Python 3.10–3.13, macOS / Linux / Windows.
 
@@ -112,7 +112,8 @@ aster --help
 Use the Node.js and TypeScript setup from the first-service tutorial, including
 the compiler configuration and Aster registry scope. The CLI is a separate
 Python application; do not assume its installer selects the same SDK package
-as your service environment.
+as your service environment. Chapter 5 also uses the separate
+[Rust `aster` CLI](/docs/reference/cli/#rust-cli-keys-trust-and-enrollment).
 
 </TabItem>
 </Tabs>
@@ -161,7 +162,7 @@ class MissionControl:
         )
 
 async def main():
-    async with AsterServer(services=[MissionControl()], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[MissionControl()]) as srv:
         print(srv.address)       # compact aster1... address
         await srv.serve()
 
@@ -221,7 +222,7 @@ export class MissionControl {
 }
 
 async function main() {
-    const server = new AsterServer({ services: [new MissionControl()], allowAllConsumers: true });
+    const server = new AsterServer({ services: [new MissionControl()] });
     await server.start();
     console.log(server.address);       // compact aster1... address
     const keepAlive = setInterval(() => {}, 60_000);
@@ -386,7 +387,7 @@ class MissionControl:
 # ─────────────── Main ───────────────
 
 async def main():
-    async with AsterServer(services=[MissionControl()], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[MissionControl()]) as srv:
         print(srv.address)  # compact aster1... address
         await srv.serve()
 
@@ -504,7 +505,7 @@ export class MissionControl {
 // ─────────────── Main ───────────────
 
 async function main() {
-    const server = new AsterServer({ services: [new MissionControl()], allowAllConsumers: true });
+    const server = new AsterServer({ services: [new MissionControl()] });
     await server.start();
     console.log(server.address);  // compact aster1... address
     const keepAlive = setInterval(() => {}, 60_000);
@@ -891,7 +892,7 @@ class MissionControl:
 # ─────────────── Main ───────────────
 
 async def main():
-    async with AsterServer(services=[MissionControl()], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[MissionControl()]) as srv:
         print(srv.address)
         await srv.serve()
 
@@ -1104,7 +1105,7 @@ from aster import (
 # ...
 
 async def main():
-    async with AsterServer(services=[MissionControl(), AgentSession], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[MissionControl(), AgentSession]) as srv:
         #                              ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^
         #                              shared           session-scoped
         print(srv.address)
@@ -1191,7 +1192,6 @@ import {
 
 const server = new AsterServer({
     services: [new MissionControl(), new AgentSession()],
-    allowAllConsumers: true, // Development only.
     //          ^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^
     //          shared               session-scoped
 });
@@ -1413,7 +1413,7 @@ class AgentSession:
 # ─────────────── Main ───────────────
 
 async def main():
-    async with AsterServer(services=[MissionControl(), AgentSession], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[MissionControl(), AgentSession]) as srv:
         print(srv.address)
         await srv.serve()
 
@@ -1438,33 +1438,40 @@ Two service types, two different lifetimes:
 
 ## Chapter 5: Authentication and capabilities
 
-**Goal:** Not every caller should be able to deploy or run commands on agents.
-Define roles, compose requirements, and issue scoped credentials.
+**Goal:** Not every caller should be able to run commands on agents. Declare
+the role each method needs, issue each node a credential carrying its roles,
+and let the server enforce both.
 
-Up until now the system has run in `open-gate` mode. That's fine sometimes, but other times you need to put controls on who can access your service. In this step, we will enable authentication so our service will no longer be open to anyone who contacts our node — callers will have to prove they're _authorized_.
+Until now the control plane has run with no enrollment configured, so it is
+open: any node that has its address can connect and call it. In this chapter
+the server admits only nodes holding a credential from your root, and each
+method checks the caller's roles.
 
-The auth flow has three steps:
-1. **Define** — declare which capabilities each method requires (in code)
-2. **Issue** — create credentials with specific capabilities (CLI)
-3. **Connect** — present the credential on connect; the framework enforces access
+The flow has three steps:
+1. **Define** — declare which roles each method requires (in code).
+2. **Issue** — the root operator creates the root, the fleet and a credential
+   for each node with the Rust `aster` CLI.
+3. **Configure** — `aster.toml` or `ASTER_*` variables point each node at its
+   files, and the server starts. Nothing in the code reads a credential.
 
-### Step 1: Generate a root key
+Each step below has a tab per language. Python and TypeScript continue your
+`control.py` / `control.ts`; the other tabs use the repository's Mission
+Control port for that language:
+[Rust](https://github.com/aster-rpc/aster-rpc/tree/main/examples/rust/mission-control),
+[Go](https://github.com/aster-rpc/aster-rpc/tree/main/bindings/go/examples/mission_control),
+[Java](https://github.com/aster-rpc/aster-rpc/tree/main/bindings/java/aster-examples-mission-control) and
+[.NET](https://github.com/aster-rpc/aster-rpc/tree/main/bindings/dotnet/examples).
+All six use the same role names, so a credential works against any of them.
 
-The root key is the trust anchor for your entire deployment. Its public key identifies the signing authority trusted by your services.
-Protect the private key and use it to sign credentials; it is not evidence of
-a person's real-world identity.
+### Step 1: Define roles in code
 
-```bash
-# One-time setup — generates an Ed25519 keypair
-aster trust keygen --out-key ~/.aster/root.key
-
-# Output:
-# Root private key written to: ~/.aster/root.key
-# Root public key written to:  ~/.aster/root.pub
-# Keep root.key secret. Share root.pub with nodes that need to verify credentials.
-```
-
-### Step 2: Define roles in code
+| Method | Requires |
+| --- | --- |
+| `getStatus` | `ops.status` |
+| `submitLog` | any enrolled node |
+| `tailLogs` | `ops.logs` or `ops.admin` |
+| `ingestMetrics` | `ops.ingest` |
+| `runCommand` | `ops.admin` |
 
 <Tabs syncKey="language">
 <TabItem label="Python">
@@ -1545,180 +1552,395 @@ export class AgentSession {
 ```
 
 </TabItem>
-</Tabs>
+<TabItem label="Rust">
 
-### Step 3: Start the control plane with auth
+Abridged from `examples/rust/mission-control/src/auth.rs`:
 
-First create a producer identity signed by the same root, then keep it private:
+```rust
+use aster::rpc::{require_any_of, require_role, RequestStream, ResponseSink};
 
-```bash
-aster enroll node --role producer --name mission-producer \
-    --root-key ~/.aster/root.key --out .aster-identity
+#[aster::service(name = "MissionControl", version = 1)]
+pub trait MissionControl {
+    #[rpc(name = "getStatus", requires = require_role(roles::STATUS))]
+    async fn get_status(&self, req: StatusRequest) -> aster::Result<StatusResponse>;
+
+    #[rpc(name = "submitLog")]
+    async fn submit_log(&self, entry: LogEntry) -> aster::Result<SubmitLogResult>;
+
+    #[rpc(server_stream, name = "tailLogs",
+          requires = require_any_of([roles::LOGS, roles::ADMIN]))]
+    async fn tail_logs(&self, req: TailRequest, out: ResponseSink<LogEntry>) -> aster::Result<()>;
+
+    #[rpc(client_stream, name = "ingestMetrics", requires = require_role(roles::INGEST))]
+    async fn ingest_metrics(&self, reqs: RequestStream<MetricPoint>)
+        -> aster::Result<IngestResult>;
+
+    #[rpc(bidi_stream, name = "runCommand", requires = require_role(roles::ADMIN))]
+    async fn run_command(&self, reqs: RequestStream<Command>, out: ResponseSink<CommandResult>)
+        -> aster::Result<()>;
+}
 ```
 
-This step must produce the identity file before you restart the server.
-Update `main()` to load it and explicitly disable open consumer admission.
-The examples below are configuration fragments: retain the service
-implementations from the previous chapters.
+</TabItem>
+<TabItem label="Go">
+
+Abridged from `bindings/go/examples/mission_control/mc/mc.go`:
+
+```go
+aster.NewService("MissionControl", 1,
+    aster.Unary("getStatus", getStatus, aster.Requires(aster.RequireRole(RoleStatus))),
+    aster.Unary("submitLog", submitLog),
+    aster.ServerStream("tailLogs", tailLogs, aster.Requires(aster.RequireAnyOf(RoleLogs, RoleAdmin))),
+    aster.ClientStream("ingestMetrics", ingestMetrics, aster.Requires(aster.RequireRole(RoleIngest))),
+    aster.BidiStream("runCommand", runCommand, aster.Requires(aster.RequireRole(RoleAdmin))),
+)
+```
+
+</TabItem>
+<TabItem label="Java">
+
+Declare requirements with `@Requires` on annotated services:
+
+```java
+@Service(name = "MissionControl")
+class MissionControl {
+    @Rpc
+    @Requires(roles = "ops.status")
+    public StatusResponse getStatus(StatusRequest req) { ... }
+
+    @ServerStream
+    @Requires(kind = RequiresKind.ANY_OF, roles = {"ops.logs", "ops.admin"})
+    public void tailLogs(TailRequest req, ResponseStream<LogEntry> out) { ... }
+}
+```
+
+The repository example registers a hand-written `MissionControlAuthDispatcher`
+that attaches the same `CapabilityRequirement` to each method.
+
+</TabItem>
+<TabItem label=".NET">
+
+Abridged from `bindings/dotnet/examples/MissionControl.cs`, with handlers named for brevity:
+
+```csharp
+ServiceDefinition.Create("MissionControl", 1)
+    .Unary<StatusRequest, StatusResponse>("getStatus", GetStatus,
+        requires: CapabilityRequirement.Role(Roles.Status))
+    .Unary<LogEntry, SubmitLogResult>("submitLog", SubmitLog)
+    .ServerStream<TailRequest, LogEntry>("tailLogs", TailLogs,
+        requires: CapabilityRequirement.AnyOf(Roles.Logs, Roles.Admin))
+    .ClientStream<MetricPoint, IngestResult>("ingestMetrics", IngestMetrics,
+        requires: CapabilityRequirement.Role(Roles.Ingest))
+    .BidiStream<CommandRequest, CommandResult>("runCommand", RunCommand,
+        requires: CapabilityRequirement.Role(Roles.Admin))
+    .Build();
+```
+
+</TabItem>
+</Tabs>
+
+A method with no requirement, such as `submitLog`, stays open to every
+enrolled node.
+
+### Step 2: Issue the root, the fleet and the credentials
+
+Run these as the root operator with the
+[Rust `aster` CLI](/docs/reference/cli/#rust-cli-keys-trust-and-enrollment).
+They are the same for every language. Each node gets its own key file and a
+credential for that key; roles go in the credential's `aster.role` claim,
+comma-separated.
+
+```bash
+aster key root generate
+ROOT=$(aster key root show --json | jq -r .root_pubkey)
+FLEET=$(aster enroll namespace create --out-secret fleet.secret --json | jq -r .namespace)
+SERVER=$(aster key node generate --out server.key --json | jq -r .node_id)
+AGENT=$(aster key node generate --out agent.key --json | jq -r .node_id)
+OPS=$(aster key node generate --out ops.key --json | jq -r .node_id)
+
+aster enroll node --subject $SERVER --audience mission-control --out server.cred
+
+# Edge agent — status and ingest only
+echo '{"aster.role":{"type":"string","value":"ops.status,ops.ingest"}}' > agent-roles.json
+aster enroll node --subject $AGENT --audience mission-control \
+  --attributes agent-roles.json --out agent.cred
+
+# Ops team — full access including admin
+echo '{"aster.role":{"type":"string","value":"ops.status,ops.logs,ops.admin,ops.ingest"}}' > ops-roles.json
+aster enroll node --subject $OPS --audience mission-control \
+  --attributes ops-roles.json --out ops.cred
+```
+
+Keep the root private key, which the CLI holds in the OS credential store, and
+`fleet.secret` with the operator. Each node needs only the root's public key,
+the fleet namespace ID, and its own key and credential files. A credential
+works only for the key it names. Credentials expire: add `--persistent` for
+long-lived nodes the root later promotes, or use
+[`aster enroll delegate`](/docs/reference/cli/#aster-enroll-delegate) to let
+the server issue and renew credentials while the root stays offline.
+
+### Step 3: Start the control plane with enrollment
+
+Point the server at its files, with environment variables:
+
+```bash
+export ASTER_ROOT_PUBKEY=$ROOT
+export ASTER_ENROLLMENT_AUDIENCE=mission-control
+export ASTER_ENROLLMENT_FLEET_NAMESPACE=$FLEET
+
+export ASTER_SECRET_KEY_FILE=server.key
+export ASTER_ENROLLMENT_CREDENTIAL=server.cred
+export ASTER_ENROLLMENT_STATE_PATH=./mc-enrollment.json
+```
+
+or the same settings in an `aster.toml`:
+
+```toml
+[trust]
+root_pubkey = "<ROOT>"
+enrollment_credential = "server.cred"
+
+[network]
+secret_key_file = "server.key"
+
+[enrollment]
+audience = "mission-control"
+fleet_namespace = "<FLEET>"
+state_path = "./mc-enrollment.json"
+```
+
+`state_path` keeps known revocations across restarts. See the
+[configuration reference](/docs/reference/configuration/#enrollment-fields)
+for every setting.
+
+The server code only loads the configuration. Refusing to start without
+enrollment keeps a missing variable from silently serving an open control
+plane:
 
 <Tabs syncKey="language">
 <TabItem label="Python">
 
 ```python
+import sys
 from aster import AsterConfig
 
 async def main():
-    config = AsterConfig(
-        root_pubkey_file="~/.aster/root.pub",  # owner's public key (yours)
-        allow_all_consumers=False,
-    )
-    async with AsterServer(
-        services=[MissionControl(), AgentSession],
-        identity=".aster-identity",            # provisioned above
-        peer="mission-producer",
-        allow_all_consumers=False,
-        config=config,
-    ) as srv:
+    config = AsterConfig.from_env()          # or AsterConfig.from_file("aster.toml")
+    if not config.is_enrollment_enabled:
+        sys.exit("enrollment is not configured")
+    async with AsterServer(services=[MissionControl(), AgentSession], config=config) as srv:
         print(srv.address)
         await srv.serve()
+```
+
+```bash
+python control.py
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-async function main() {
-    const server = new AsterServer({
-        services: [new MissionControl(), new AgentSession()],
-        identity: ".aster-identity",            // stable endpoint identity
-        config: {
-            rootPubkeyFile: "~/.aster/root.pub", // owner's public key (yours)
-        },
-        allowAllConsumers: false,
-    });
-    await server.start();
-    console.log(server.address);
-    const keepAlive = setInterval(() => {}, 60_000);
-    try {
-        await server.serve();
-    } finally {
-        clearInterval(keepAlive);
-        await server.close();
-    }
+import { AsterConfig, AsterServer, isEnrollmentEnabled } from '@aster-rpc/aster';
+
+const config = AsterConfig.fromEnv();        // or AsterConfig.fromFile("aster.toml")
+if (!isEnrollmentEnabled(config)) {
+    console.error("enrollment is not configured");
+    process.exit(1);
 }
+const server = new AsterServer({
+    services: [new MissionControl(), new AgentSession()],
+    config,
+});
+await server.start();
+console.log(server.address);
+await server.serve();
+```
+
+Compile with `npx tsc` and start the emitted `control.js`.
+
+</TabItem>
+<TabItem label="Rust">
+
+```bash
+cargo run -p mission-control -- --auth          # prints its aster1… address
+```
+
+`--auth` serves the service of Step 1 with `AsterServer` and
+`AsterConfig::from_env()`; nothing in the example reads a credential.
+
+</TabItem>
+<TabItem label="Go">
+
+```bash
+go run ./examples/mission_control/server -auth  # or -config aster.toml
+```
+
+```go
+cfg, err := aster.ConfigFromEnv()                // or aster.ConfigFromTOML("aster.toml")
+if err != nil {
+    return err
+}
+if !cfg.IsEnrollmentEnabled() {
+    return errors.New("enrollment is not configured")
+}
+srv, err := aster.StartServer(ctx, aster.ServerOptions{Config: cfg, Services: []*aster.Service{mc.Service(true)}})
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```bash
+mvn -pl aster-examples-mission-control exec:java \
+  -Dexec.mainClass=site.aster.examples.missioncontrol.ServerAuth
+```
+
+```java
+AsterServer server = AsterServer.builder()
+    .config(AsterConfig.fromEnv())          // or AsterConfig.fromFile("aster.toml")
+    .service(new MissionControl(), new MissionControlAuthDispatcher())
+    .sessionService(AgentSession.class, AgentSession::new, new AgentSessionAuthDispatcher())
+    .build().get();
+```
+
+</TabItem>
+<TabItem label=".NET">
+
+```bash
+dotnet run --project bindings/dotnet/examples -- mc-server --auth   # or --config aster.toml
+```
+
+```csharp
+var config = AsterConfig.FromEnv();          // or AsterConfig.FromToml("aster.toml")
+if (!config.IsEnrollmentEnabled) return 2;
+await using var server = await AsterServer.StartAsync(new AsterServerOptions
+{
+    Config = config,
+    Services = { Service(auth: true) },
+});
 ```
 
 </TabItem>
 </Tabs>
 
-**Restart `control.py` / `control.ts`** and copy the new address. The identity file preserves the endpoint key across restarts. Address hints
-can still change, and credentials remain subject to expiry and admission policy;
-copy the currently printed ticket when testing.
+Copy the address the server prints. Any missing or malformed setting stops
+the server with an error naming it; it never starts open. Auth mode serves the
+control plane over Iroh only: an HTTP caller has no credential and would reach
+every method without a requirement.
 
-Each Aster endpoint will have its own identity (secret key pair) and it will have the public key of its owner (you) so it knows who administers it.
+### Step 4: Connect with credentials
 
-:::note[No `.aster-identity` file?]
-Aster generates a fresh ephemeral keypair on startup. That's fine for experiments, but every restart gives you a new endpoint id — and any credentials you issued to the old one will stop working. Once you start enrolling peers, commit to a persistent identity file.
-:::
-
-### Step 4: Enroll agents
-
-When you want to allow another endpoint connect to yours, you must give it permission. You do that by generating a _credential_ for it and putting in it the roles that endpoint should have.
+A client uses the same root, audience and fleet namespace, plus its own key and
+credential. The client code does not change from earlier chapters: it reads
+the configuration from the environment, enrolls with the server before its
+first call, and verifies the server's credential too.
 
 ```bash
-# Edge agent — status and ingest only
-aster enroll node --role consumer --name "edge-node-7" \
-    --capabilities ops.status,ops.ingest \
-    --root-key ~/.aster/root.key \
-    --out edge-node-7.cred
+export ASTER_ROOT_PUBKEY=$ROOT
+export ASTER_ENROLLMENT_AUDIENCE=mission-control
+export ASTER_ENROLLMENT_FLEET_NAMESPACE=$FLEET
+export ASTER_SECRET_KEY_FILE=agent.key
+export ASTER_ENROLLMENT_CREDENTIAL=agent.cred
 ```
-
-Inspect the generated file path and enrollment summary. Verify that the
-endpoint identity, intended role, trust root, and expiry match the deployment.
-Do not copy sample keys or timestamps from documentation.
-
-:::tip[What's in the file?]
-Despite the `.cred` extension, it's a regular `.aster-identity` TOML
-file with two sections:
-
-- **`[node]`** — the consumer's secret key + endpoint ID. Used by
-  the QUIC layer to prove the consumer's identity.
-- **`[[peers]]`** — the signed enrollment credential. Presented to
-  servers to claim capabilities.
-
-Both sections live in the same file because they're paired: the
-server checks that the QUIC peer ID matches the credential's
-`endpoint_id`. If they don't match, admission fails.
-:::
-
-```bash
-# Ops team — full access including admin
-aster enroll node --role consumer --name "ops-team" \
-    --capabilities ops.status,ops.logs,ops.admin,ops.ingest \
-    --root-key ~/.aster/root.key \
-    --out ops-team.cred
-```
-
-:::note[Quiet mode for scripts]
-Pass `--quiet` (or `-q`) to suppress the educational output. The
-command prints exactly one line: `<path> <endpoint_id> <expires_iso>`
-on success and exits non-zero on failure.
-:::
-
-### Step 5: Connect with credentials
-
-Replace `aster1Qm...` in the snippets below with the address your `control.py` / `control.ts` printed in Step 3.
 
 <Tabs syncKey="language">
 <TabItem label="Python">
 
 ```python
-client = AsterClient(
-    address="aster1Qm...",                    # ← from control.py output
-    enrollment_credential_file="edge-node-7.cred",
-)
+client = AsterClient(address="aster1Qm...")  # configuration from ASTER_* variables
 await client.connect()
 mc = await client.proxy("MissionControl")
 
 await mc.getStatus({"agent_id": "test"})     # ✓ has ops.status
 await mc.ingestMetrics(...)                   # ✓ has ops.ingest
-# await agent.runCommand(...)                 # ✗ AccessDenied — missing ops.admin
+# runCommand on an AgentSession               # ✗ PERMISSION_DENIED — missing ops.admin
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-const client = new AsterClientWrapper({
-    address: "aster1Qm...",                   // ← from control.ts output
-    enrollmentCredentialFile: "edge-node-7.cred",
-});
+const client = new AsterClientWrapper({ address: "aster1Qm..." }); // ASTER_* variables
 await client.connect();
 const mc = await client.proxy("MissionControl");
 
 await mc.getStatus({ agent_id: "test" });     // ✓ has ops.status
 await mc.ingestMetrics(...);                   // ✓ has ops.ingest
-// await agent.runCommand(...);                // ✗ AccessDenied — missing ops.admin
+// runCommand on an AgentSession               // ✗ PERMISSION_DENIED — missing ops.admin
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```bash
+cargo run -p mission-control --bin agent -- aster1…
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```bash
+go run ./examples/mission_control/agent aster1…
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```bash
+mvn -pl aster-examples-mission-control exec:java \
+  -Dexec.mainClass=site.aster.examples.missioncontrol.Agent -Dexec.args=aster1…
+```
+
+</TabItem>
+<TabItem label=".NET">
+
+```bash
+dotnet run --project bindings/dotnet/examples -- mc-agent aster1…
 ```
 
 </TabItem>
 </Tabs>
 
+The agent's `getStatus`, `submitLog` and `ingestMetrics` succeed. Run the same
+client with `ops.key` and `ops.cred` and it can also tail logs and run
+commands. A credential without a method's role gets `PERMISSION_DENIED` before
+the handler runs, and a node with no credential cannot connect at all.
+
+The CLI shell can use a credential too. With the same variables set:
+
 ```bash
-# Or from the CLI — the shell respects credentials too.
-# Replace aster1Qm... with the address from control.py.
-aster shell aster1Qm... --rcan ops-team.cred
+aster shell aster1Qm... --rcan ops.cred
 > cd services
 > session AgentSession                 # opens session subshell
-AgentSession~ runCommand command="status"  # ✓ ops-team has ops.admin
+AgentSession~ runCommand command="status"  # ✓ ops has ops.admin
 ```
 
+### Step 5: Revoke a node
+
+Revoke the agent as the root. The server holds the fleet namespace, so the
+root delivers the revocation to it directly:
+
+```bash
+aster enroll revoke --subject $AGENT --fleet-only --fleet-namespace $FLEET \
+  --fleet-secret-file fleet.secret --audience mission-control --peer $SERVER
+```
+
+The CLI profile publishing the revocation needs its own enrolled identity
+(`exec_credential_file`) and a route to the server; see
+[`aster enroll revoke`](/docs/reference/cli/#aster-enroll-revoke). The agent's
+next call is refused and its connection closes. Enrolling again is denied, and
+the denial survives a server restart through `state_path`.
+
 **What just happened:**
-- `aster trust keygen` created the root of trust — one command
-- `aster enroll node` issued scoped credentials — no CA infrastructure
-- `requires=` — Aster checks at the method level, no auth middleware to write
+- The Rust `aster` CLI created the root of trust, the fleet and one credential
+  per node — no CA infrastructure
+- Configuration alone switched the server from open to enrolled; no code reads
+  a credential
+- `requires` — Aster checks the caller's roles at the method level on every
+  call, so there is no auth middleware to write
 - `any_of(A, B)` — caller needs at least one (log viewers OR admins can tail)
-- The edge agent can push metrics but can't run commands. The ops team can do both.
+- The edge agent can push metrics but can't run commands. The ops team can do
+  both. A revocation takes effect from the next call.
   Test these outcomes explicitly; resource permissions and application policy
   remain separate responsibilities.
 
@@ -1729,9 +1951,9 @@ AgentSession~ runCommand command="status"  # ✓ ops-team has ops.admin
 **Goal:** Your teammate uses a different language. They don't have your
 source code — just the server address.
 
-Keep the development producer from Chapter 4 running. If using Chapter 5,
-configure the matching enrollment credential on each client below; the snippets
-without credential configuration will not authenticate to that protected setup. The cross-language client below is a brand-new file in a different language — no shared source, no codegen, no `.proto` file.
+Keep the development producer from Chapter 4 running. If you are running the
+Chapter 5 server instead, set the enrollment variables of Step 4 for each client
+below; without a credential a client cannot connect to that server. The cross-language client below is a brand-new file in a different language — no shared source, no codegen, no `.proto` file.
 
 <Tabs syncKey="language">
 <TabItem label="Python">
@@ -1849,5 +2071,5 @@ restarts. Verify access with both allowed and denied calls before real work.
 - Use [coordination](/docs/guides/coordination/) and
   [fenced leases](/docs/guides/leases/) for decisions that require exclusive
   ownership and enforcement at the write boundary.
-- Check the [language guides](/docs/bindings/) for session cleanup, streaming
-  ownership, and admission differences when extending the application.
+- Check the [language guides](/docs/bindings/) for session cleanup and
+  streaming ownership when extending the application.

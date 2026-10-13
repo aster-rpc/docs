@@ -123,12 +123,31 @@ Do not invent, recycle, or move IDs to a different connection. Go does not
 provide Python's generated session context manager; keep the connection alive
 for the session and close it when abandoning its session state.
 
-## Admission and errors
+## Enrollment and errors
 
-`ConnectTicket` dials RPC directly. It does not run Python's consumer-admission
-credential exchange. The server must use open development admission or have
-already admitted this authenticated peer. A protected gate refusal is not
-fixed by adding a role string to request metadata.
+Against an open server, `ConnectTicket` dials RPC directly. When the client's
+configuration enables enrollment, `Connect` and `ConnectTicket` first enroll
+with each server over the reciprocal handshake: the server verifies the
+client's credential and the client verifies the server's. Give the client its
+own key and credential, and the same root, audience, and fleet namespace as the
+server:
+
+```go
+cfg, err := aster.ConfigFromEnv() // ASTER_SECRET_KEY_FILE, ASTER_ENROLLMENT_CREDENTIAL, ...
+if err != nil { return err }
+client, err := aster.StartClient(ctx, cfg)
+if err != nil { return err }
+defer client.Close()
+conn, err := client.ConnectTicket(ctx, ticket) // enrolls first
+```
+
+The client also synchronizes the fleet namespace the server offers, so it
+learns revocations of the server, and renews its credential from the server
+that signed it or from `Enrollment.RenewFrom` (`client.IsRenewing()`). A node
+without a credential cannot connect to an enrolled server. A missing role is
+refused with `PERMISSION_DENIED`; adding a role string to request metadata does
+not change that. After a revocation the server closes the connection; drop it
+with `client.Reconnect`.
 
 Use `errors.As(err, &rpcErr)` with a `*aster.RpcError` to inspect RPC codes and
 `errors.Is` for sentinels such as `ErrRpcNotFound`. Native failures use

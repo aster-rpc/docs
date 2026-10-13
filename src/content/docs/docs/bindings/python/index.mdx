@@ -56,7 +56,8 @@ class HelloService:
 
 async def main():
     # Producer
-    async with AsterServer(services=[HelloService()], allow_all_consumers=True) as srv:
+    # No enrollment configured: an open server for local development.
+    async with AsterServer(services=[HelloService()]) as srv:
         addr = srv.address
 
         # Consumer
@@ -103,14 +104,14 @@ Define services and methods with decorators on plain Python classes:
 
 | API | Purpose |
 |-----|---------|
-| `AsterServer(services=[...])` | High-level declarative producer. Handles admission, hooks, and ALPN routing. |
+| `AsterServer(services=[...])` | High-level declarative producer. Installs Enrollment from `AsterConfig` when configured, and handles hooks and ALPN routing. |
 | `Server(endpoint, services=[...])` | Lower-level server. Manual endpoint and connection management. |
 
 ### Client
 
 | API | Purpose |
 |-----|---------|
-| `AsterClient(address="aster1...")` | High-level declarative consumer. Handles admission and service discovery. |
+| `AsterClient(address="aster1...")` | High-level declarative consumer. Enrolls with the server when configured, and handles service discovery. |
 | `create_client(ServiceClass, connection=conn)` | Lower-level client. Wraps an existing QUIC connection. |
 
 ### Configuration
@@ -120,15 +121,20 @@ Define services and methods with decorators on plain Python classes:
 | `AsterConfig` | Unified configuration dataclass. Loads from env vars, TOML files, or code. |
 | `AsterConfig.from_env()` | Build config from `ASTER_*` environment variables. |
 | `AsterConfig.from_file("aster.toml")` | Build config from TOML file with env overrides. |
+| `config.is_enrollment_enabled` | Whether the configuration switches Enrollment on. |
+| `EnrollmentConfig`, `EnrollmentLimits`, `RoleMappingConfig` | The `[enrollment]` section, its limits and its claim-to-role mapping. |
 | `config.print_config()` | Display resolved config with provenance. |
 
-### Trust
+### Enrollment
 
 | API | Purpose |
 |-----|---------|
-| `generate_root_keypair()` | Generate an ed25519 root keypair (offline use). |
-| `sign_credential(...)` | Sign an enrollment credential with the root private key. |
-| `ConsumerEnrollmentCredential` | Dataclass representing a signed enrollment token. |
+| `server.enrollment`, `client.enrollment` | The installed `Enrollment`, or `None` when enrollment is not configured. |
+| `client.is_renewing` | Whether the client is renewing its credential. |
+| `AdmissionDeniedError` | Raised by `AsterClient.connect()` when the server refuses this client. |
+
+Credentials are issued by the Rust `aster` CLI, not by the Python SDK. See
+[Enrollment](/docs/bindings/python/server/#enrollment) for the operator flow.
 
 ### Interceptors
 
@@ -167,6 +173,6 @@ using newer parity helpers from a source example.
 
 - [Hello Service](/docs/examples/hello-service) -- complete walkthrough of the simplest service
 - [Define a Service](/docs/guides/define-a-service) -- decorators, wire types, streaming, sessions
-- [Dial a Service](/docs/guides/dial-a-service) -- connecting, admission, error handling
+- [Dial a Service](/docs/guides/dial-a-service) -- connecting, enrollment, error handling
 - [Configuration](/docs/reference/configuration) -- full AsterConfig reference
 - [CLI Reference](/docs/reference/cli) -- command-line tools
