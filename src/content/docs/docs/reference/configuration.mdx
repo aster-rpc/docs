@@ -126,7 +126,7 @@ These fields map to iroh/noq QUIC transport configuration. They are all optional
 | `transport_send_window` | `int` or `None` | `None` | `ASTER_TRANSPORT_SEND_WINDOW` | QUIC send window in bytes. |
 | `transport_max_idle_timeout_ms` | `int` or `None` | `None` | `ASTER_TRANSPORT_MAX_IDLE_TIMEOUT_MS` | Maximum idle timeout in milliseconds. Must be greater than zero when set. |
 | `transport_keep_alive_interval_ms` | `int` or `None` | `None` | `ASTER_TRANSPORT_KEEP_ALIVE_INTERVAL_MS` | Keep-alive interval in milliseconds. Must be greater than zero when set. |
-| `transport_initial_mtu` | `int` or `None` | `None` | `ASTER_TRANSPORT_INITIAL_MTU` | Initial UDP payload size before MTU discovery. Must be at least 1200 when set. |
+| `transport_initial_mtu` | `int` or `None` | `None` | `ASTER_TRANSPORT_INITIAL_MTU` | Initial UDP payload size before MTU discovery. Must be at least 1200 when set. Leave unset unless every path is known to carry it: the default starts at 1200 and path MTU discovery probes upward, while a value above the path MTU (for example 1452 on a 1450-byte VXLAN overlay) loses packets until black-hole detection falls back. |
 | `transport_datagram_receive_buffer_size` | `int` or `None` | `None` | `ASTER_TRANSPORT_DATAGRAM_RECEIVE_BUFFER_SIZE` | Incoming application datagram buffer in bytes. `0` disables incoming datagrams. |
 | `transport_datagram_send_buffer_size` | `int` or `None` | `None` | `ASTER_TRANSPORT_DATAGRAM_SEND_BUFFER_SIZE` | Outgoing application datagram buffer in bytes. |
 | `transport_send_fairness` | `bool` or `None` | `None` | `ASTER_TRANSPORT_SEND_FAIRNESS` | Enable fair scheduling across send streams at the same priority. |
@@ -168,7 +168,6 @@ hook_timeout_ms = 5000
 # Optional QUIC transport tuning. Omit these to use iroh defaults.
 transport_receive_window = 8000000
 transport_send_window = 8000000
-transport_initial_mtu = 1452
 transport_enable_segmentation_offload = true
 ```
 
@@ -211,7 +210,6 @@ ASTER_TRANSPORT_RECEIVE_WINDOW=8000000
 ASTER_TRANSPORT_SEND_WINDOW=8000000
 ASTER_TRANSPORT_MAX_IDLE_TIMEOUT_MS=60000
 ASTER_TRANSPORT_KEEP_ALIVE_INTERVAL_MS=10000
-ASTER_TRANSPORT_INITIAL_MTU=1452
 ASTER_TRANSPORT_DATAGRAM_RECEIVE_BUFFER_SIZE=1000000
 ASTER_TRANSPORT_DATAGRAM_SEND_BUFFER_SIZE=1000000
 ASTER_TRANSPORT_SEND_FAIRNESS=true
