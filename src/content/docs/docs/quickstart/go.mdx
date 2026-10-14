@@ -32,8 +32,8 @@ and extract [hello-go.zip](/examples/hello-go.zip) there. Keep `hello-go` beside
 curl -fL https://codeload.github.com/aster-rpc/aster-rpc/tar.gz/54631e28d90e23264ee3e9affa9f026999505414 -o sdk.tar.gz
 mkdir sdk
 tar -xzf sdk.tar.gz --strip-components=1 -C sdk
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.893/libaster_transport_ffi-osx-arm64.tar.gz
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.893/FFI-SHA256SUMS
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/libaster_transport_ffi-osx-arm64.tar.gz
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/FFI-SHA256SUMS
 awk '$2 == "libaster_transport_ffi-osx-arm64.tar.gz"' FFI-SHA256SUMS | shasum -a 256 -c -
 mkdir native
 tar -xzf libaster_transport_ffi-osx-arm64.tar.gz -C native
