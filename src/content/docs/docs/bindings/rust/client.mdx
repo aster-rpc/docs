@@ -35,7 +35,7 @@ server before opening the RPC connection, and renews its credential:
 ```rust
 let client = AsterClient::builder()
     .config(AsterConfig::from_env()?)
-    .address(ticket)
+    .address(&address)
     .connect()
     .await?;
 let echo = EchoClient::new(client.rpc());
@@ -80,20 +80,24 @@ Fory configuration for these operations.
 
 ## Deadlines and call options
 
-For unary calls made through a typed client, set a connection-wide default
-before wrapping it:
+A typed client calls through a channel, which applies the `[connect]` call
+policy: a default deadline (`deadline_ms`), retries (`[connect.retry]`) and a
+circuit breaker (`[connect.breaker]`). `EchoClient::new(connection)` uses the
+one-node defaults. To set a default deadline for unary calls on one
+connection, pin it with a `ConnectConfig`:
 
 ```rust
-let connection = node.rpc_connect(&peer).await?
-    .with_deadline(std::time::Duration::from_secs(5));
-let client = EchoClient::new(connection);
+let connection = node.rpc_connect(&peer).await?;
+let mut policy = aster::ConnectConfig::default();
+policy.deadline = Some(std::time::Duration::from_secs(5));
+let client = EchoClient::new(aster::connect::Channel::pinned(connection, &policy));
 ```
 
-`CallOptions::new().deadline(duration).metadata(key, value)` supplies per-call
-settings to raw `_with` methods. `session(id)` selects a connection-scoped
-session. The connection policy wrapper applies to unary calls;
-set streaming deadlines through the streaming call's options/header rather
-than assuming `with_deadline` wraps every pattern.
+The deadline is the call's whole budget: dialing, every attempt, and the
+backoff between them. `CallOptions::new().deadline(duration).metadata(key, value)`
+supplies per-call settings to raw `_with` methods, and `session(id)` selects a
+connection-scoped session. The default deadline applies to unary calls only;
+bound a stream with its own call deadline.
 
 A local Tokio timeout bounds how long your task waits. Use the RPC deadline
 and explicit stream cancellation when you need the peer to observe the call's
@@ -136,10 +140,12 @@ connection and local serialization failures. Treat authorization failures as
 policy decisions, and check contract names/types before retrying decoding or
 method-lookup failures. Do not parse status messages to control application logic.
 
-`with_retry`, `with_circuit_breaker`, and `with_interceptor` wrap unary calls
-in the Rust facade. These policies do not transparently replay streaming
-calls. Retry only operations whose application behavior is idempotent and
-retain a bounded total deadline.
+Retries and the circuit breaker come from the `[connect]` call policy (see
+[Deadlines and call options](#deadlines-and-call-options)) and apply to unary
+calls; an answered `UNAVAILABLE`, `RESOURCE_EXHAUSTED` or `ABORTED` is retried
+only for idempotent methods. `with_interceptor` adds interceptors to a
+connection. None of these replay streaming calls. Retry only operations whose
+application behavior is idempotent, within a bounded total deadline.
 
 ## Telemetry and data access
 
