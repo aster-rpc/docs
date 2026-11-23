@@ -53,6 +53,17 @@ keeps a standalone producer alive.
 For an application with its own lifetime, keep the server handle and call
 `shutdown().await` when the application stops.
 
+The `AsterServer` owns the serving lifetime, so **dropping it stops serving**.
+The drop (from any thread, and during runtime teardown) seals admission at once,
+marks readiness false, ends every unfinished call with `CANCELLED` "server
+closed" while the transport can still carry it, and stops the HTTP and health
+listeners and any coordination voter on a cleanup thread, never on the dropping
+thread. It does not flush, does not close the `Node` (a clone from `node()` stays
+usable) and does not remove discovery entries at once. Cancelling the future of
+`run`, `shutdown` or `drain` stops the server the same way. There is no detach:
+a supervisor keeps the `AsterServer`, or the task running `run()`, and stops it
+explicitly. Dropping a low-level `ServerHandle` still detaches.
+
 ## Configuration and identity
 
 | Builder method | Purpose |
