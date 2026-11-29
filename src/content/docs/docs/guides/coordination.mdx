@@ -98,6 +98,52 @@ Monitor group health, leader changes, journal storage, and application-level
 completion. Keep recovery authority and backups separate from ordinary client
 credentials. Practice group recovery before depending on it operationally.
 
+## Back up and recover the group
+
+A coordination backup is not a copy of a voter's storage.
+
+**What to keep.** Keep the signed genesis, the deployment root public key and
+each node's identity. Also keep periodic verified recovery exports, written
+somewhere other than the voters. An export needs a live leader, so schedule
+exports while the group is healthy. A minority cannot produce one after a
+failure. Check that the BLAKE3 hash of each export file equals the checksum in
+its manifest.
+
+**One voter is lost and quorum survives.** Repair through membership: add a
+fresh learner, let it catch up, promote it, then remove the failed member. A
+stopped voter whose storage is intact can simply restart.
+
+Never restore a voter's storage from a backup, a volume snapshot or a file copy,
+and never wipe a voter and start it again. A voter that forgets entries it
+acknowledged can form a majority with one lagging voter and elect a leader that
+lacks committed entries. Committed state, a lease epoch included, can then be
+lost and issued again under the same group identity. This cannot be detected,
+because the restored storage still carries that identity.
+
+**Quorum is lost for good.** Found a new group from the latest export:
+
+1. Retire the old group. Stop its surviving voters and never restart them.
+2. If the old authority was lost or compromised, use a new one.
+3. Sign a new genesis with a new group id that binds the export's hash.
+   Bootstrap the new voters from it into empty storage.
+4. Rebind every client, and every system that enforces fences, to the new group
+   explicitly. A client is bound to one group id and refuses replies from any
+   other.
+
+Keep the original signed genesis to join or restart the existing group. Never
+use it to found a replacement: a group founded again from the same signed
+genesis cannot be told apart from the one it replaced.
+
+A recovered group starts from the export. It keeps resource values, their
+revisions, access grants and administrators. It holds no leases, and each
+resource's fence epoch starts one past the export's value. Client sessions and
+anything the old group committed after the export are gone, including fence
+epochs it issued after the export, which the new group can issue again. A fence
+is therefore comparable only within one group incarnation, meaning the group id
+together with its genesis hash. A protected resource that records the highest
+fence it accepted should record the incarnation with it, and treat adopting a
+recovered group as a deliberate re-base.
+
 ## Check an interrupted control-plane update
 
 Consider a scheduler that commits the active catalog pointer. Create the group with three distinct voter identities, then connect one durable client to that group. Submit one pointer update and stop the client after resolution but before acknowledgement. Reopen the same journal: recover the pending result, apply or deduplicate the application effect, and acknowledge it before submitting the next mutation.

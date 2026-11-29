@@ -91,7 +91,7 @@ before adopting newer parity APIs.
 
 Use a disposable deployment before moving a worker that publishes catalog state into service. Record its endpoint ID, create one application record and retained blob, shut down through the binding API, then restart with the same identity and storage paths. Expect the endpoint ID and required persisted data to survive; in-memory handler fields will not. Recheck protected calls with both allowed and denied credentials after restart.
 
-Take a backup only with the storage engine's supported consistency procedure, or stop the node before copying its state. Restore into an isolated process while the original is stopped, confirm the identity and data, then restore connectivity. Keep the package/native pair and configuration with the backup record. This page is an operational checklist; it does not qualify a storage snapshot or automatic failover procedure for every binding.
+Take a backup only with the storage engine's supported consistency procedure, or stop the node before copying its state. Restore into an isolated process while the original is stopped, confirm the identity and data, then restore connectivity. Keep the package/native pair and configuration with the backup record. Coordination voters are the exception: never restore a voter's storage from a backup or copy. Repair a voter through membership, and recover a group from a recovery export, as described in [replicated coordination](/docs/guides/coordination/#back-up-and-recover-the-group). This page is an operational checklist; it does not qualify a storage snapshot or automatic failover procedure for every binding.
 
 ## Next steps
 
