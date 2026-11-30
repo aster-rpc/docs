@@ -86,23 +86,23 @@ QUIC connections use ALPN (Application-Layer Protocol Negotiation) to agree on w
 - Blob protocol (`aster::alpns::BLOBS`) -- content-addressed blob transfer
 - Document protocol (`aster::alpns::DOCS`) -- document replication used by the registry
 - Gossip protocol (`aster::alpns::GOSSIP`) -- pub-sub messaging
-- `aster.consumer_admission` -- consumer enrollment (direct credentials)
+- `aster.enrollment/1` -- the enrollment handshake, served when enrollment is configured
 
 Use the SDK protocol constants when registering or dialing built-in data
 protocols; library names are not their literal ALPN bytes. A single iroh
 endpoint can serve the configured protocols simultaneously. ALPN selects a protocol for each QUIC connection. RPC, blob transfers, and gossip use protocol-specific connections to the same endpoint.
 
-The listed admission protocols belong to the high-level Python enrollment
-workflow. Python does not implement producer mesh admission and rejects
-`allow_all_producers=False`. Rust and other bindings expose their own policy
-integration; do not assume they perform the Python handshake.
+With [enrollment](/docs/concepts/trust-model/#enrollment) configured,
+`AsterServer` registers `aster.enrollment/1` and admits a peer's connections on
+any protocol only after the peer has enrolled over it. The client and server
+verify each other's credentials in that handshake, then the client opens its
+`aster/1` connection. A definite revocation closes every connection the server
+admitted for that peer, whatever its protocol. Without enrollment the server
+serves `aster/1` to any peer.
 
-In the Python workflow, `aster.consumer_admission` verifies consumer
-credentials signed by the operator's root key before RPC begins. Python does
-not register or handle delegated admission (`aster.admission`); a token issued
-by `@aster` cannot admit a consumer to a Python producer. Use direct
-consumer-admission credentials instead. Registry publication and access records
-do not install that missing protocol handler.
+A token issued by the `@aster` registry does not admit a peer to an enrolled
+server; only a credential chain from the configured root does. Registry
+publication and access records do not change a server's admission.
 
 ## Unified node
 

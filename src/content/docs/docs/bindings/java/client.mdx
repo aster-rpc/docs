@@ -1,14 +1,14 @@
 ---
 title: Java and Kotlin client
-description: Use JVM futures and stream owners for RPC, admission, sessions, deadlines, and cancellation.
+description: Use JVM futures and stream owners for RPC, enrollment, sessions, deadlines, and cancellation.
 slug: docs/bindings/java/client
 ---
 
 `site.aster.client.AsterClient` owns a node and pools peer connections. Calls
 return futures; streaming APIs also offer incremental owners. Start with the [JVM tutorial](/docs/quickstart/java/) for the
 payload classes, registered codec, and package setup. Build the client with
-registered payload types, select the admission path the server supports, then
-call the producer's address. Close stream owners before closing the client.
+registered payload types and its configuration, then call the producer's
+address. Close stream owners before closing the client.
 
 Use futures for a command and result. Choose incremental stream owners when
 results are too large to buffer or arrive continuously. The `Events.watch`
@@ -18,7 +18,7 @@ fragment below requires its own matching server contract.
 
 ```java
 try (var client = AsterClient.builder().config(config).codec(codec)
-        .consumerAdmission(false).build().get(15, TimeUnit.SECONDS)) {
+        .build().get(15, TimeUnit.SECONDS)) {
     var reply = client.call(server.node().nodeAddr(), "Echo", "hello",
         new Echo.Request("Java"), Echo.Response.class,
         CallOptions.DEFAULT.withTimeout(Duration.ofSeconds(5))).get();
@@ -26,7 +26,8 @@ try (var client = AsterClient.builder().config(config).codec(codec)
 }
 ```
 
-This is a direct-RPC development fragment using the tutorial's open server.
+This development fragment uses the tutorial's open server (no enrollment
+configured).
 `NodeAddr` carries the peer identity and address hints. Calls establish/reuse
 a connection; `connect(target)` can establish it explicitly before the first
 call. Keep the client alive until futures and stream owners finish.
@@ -35,24 +36,40 @@ Register payload types on the client's `ForyCodec` with `ForyTags.register`.
 Annotations and generated server dispatchers alone do not configure the
 client's runtime codec.
 
-## Admission configuration
+## Enrollment configuration
 
-Consumer admission is enabled by default. The client performs
-`aster.consumer_admission` before dialing `aster/1`. Use `identity(path)` to
-load a consumer credential and stable node key; `identity(path, peerName)`
-selects an entry. `iidToken` supplies an optional cloud identity token.
+Against an open server the client needs no credential. Against a server with
+Enrollment configured, give the client its own key file and credential (from
+[`aster enroll node`](/docs/reference/cli/#aster-enroll-node)) and the same
+root, audience and fleet namespace, through `AsterConfig.fromEnv()` or
+`AsterConfig.fromFile(..)`:
 
-Set `consumerAdmission(false)` when the target serves direct RPC without that
-handshake, such as the native Rust tutorial. A protected direct-RPC server
-must already admit the peer. Disabling the handshake does not bypass a gate.
+```bash
+ASTER_SECRET_KEY_FILE=agent.key ASTER_ENROLLMENT_CREDENTIAL=agent.cred \
+ASTER_ROOT_PUBKEY=$ROOT ASTER_ENROLLMENT_AUDIENCE=mission-control \
+ASTER_ENROLLMENT_FLEET_NAMESPACE=$FLEET \
+mvn -pl aster-examples-mission-control exec:java \
+  -Dexec.mainClass=site.aster.examples.missioncontrol.Agent -Dexec.args=aster1...
+```
+
+The client enrolls with each server before its first call to it: the server
+verifies the client's credential and the client verifies the server's. It then
+renews its credential from `[enrollment] renew_from`, or from the server when
+the server signed it (`isRenewing()` reports it). A node without a credential
+cannot connect. A call without a role the method requires fails with
+`PERMISSION_DENIED`; after a root revocation the next call is refused and the
+connection closes (`reconnect` drops a closed connection). The retired
+consumer-admission handshake, `consumerAdmission(..)`, `identity(path,
+peerName)` and `iidToken(..)` are gone; see
+[migrating from consumer admission](/docs/concepts/trust-model/#migrate-from-consumer-admission).
 
 | Builder setting | Purpose |
 | --- | --- |
-| `config` | Node and connection configuration |
+| `config` | Node, connection and enrollment configuration |
 | `codec` | Payload registration and serialization |
-| `identity` | Identity file and consumer credential |
+| `identity` | Keep the node key in a 64-hex secret key file (the key a credential names) |
 | `secretKey` | Explicit stable 32-byte node seed |
-| `consumerAdmission` | Whether to perform the pre-RPC handshake |
+| `enrollmentPolicy` | Judge servers' enrollment evidence with this policy instead of the configured one |
 | `interceptors` | Client policy hooks |
 
 ## Unary calls, deadlines, and metadata

@@ -24,9 +24,10 @@ through your deployment's trusted bootstrap path and synchronize with its
 participants. Writers also need an author identity and the registry's write
 permission. Knowing a namespace ID alone does not grant write access.
 
-The Python high-level server publishes contract metadata for connected clients;
-its consumer workflow can obtain the registry namespace during admission and
-synchronize from that producer. That metadata path and a deployment-wide
+The Python high-level server publishes contract metadata for connected clients
+and advertises its registry namespace in the baseline `aster.ops.NodeInfo`
+service; the Python client reads it on connect and can synchronize from that
+producer. That metadata path and a deployment-wide
 provider registry have different setup requirements. The key layout below is
 reference material, rather than a complete registry deployment procedure.
 

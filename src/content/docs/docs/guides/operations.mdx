@@ -1,6 +1,6 @@
 ---
 title: Operating a node
-description: Preserve identity and state, configure admission, observe health, and shut down cleanly.
+description: Preserve identity and state, configure enrollment, observe health, and shut down cleanly.
 slug: docs/guides/operations
 ---
 
@@ -17,27 +17,72 @@ when the application depends on both.
 
 For Rust `AsterServer`, `.identity(path)` loads or creates the endpoint secret
 key and `.persistent(directory)` selects durable node storage. The Rust
-identity file is a hex secret key. Python's high-level identity file includes
-credential material and is not interchangeable with that file.
+identity file is a hex secret key, the same format `aster key node generate`
+writes and `[network] secret_key_file` reads. Python's `.aster-identity` file is
+TOML and is not interchangeable with that file. An enrollment credential is
+bound to one node key: keep each node's key file with the credential issued
+for it.
 
 Keep secret keys, enrollment credentials, write tickets, and namespace secrets
 out of logs and source control. Back up the state needed to recover the same
 identity and application. Do not run two active processes from a copied node
 identity/data directory as a failover mechanism.
 
-## Configure admission and permissions
+## Configure enrollment and permissions
 
-Quickstarts use permissive settings. Decide which peers may connect and which
-methods each admitted principal may call. In Rust, enable hooks and run the
-admission loop if using Gate 0. Set its failure mode explicitly: the default
-hook fallback is fail-open, so a missing or stalled admission loop is not a
-deny policy.
+Quickstarts run open servers: a server is open exactly when enrollment is not
+configured, and there is no "allow all" switch. To decide which peers may
+connect, configure Enrollment on the high-level `AsterServer` (Go
+`StartServer`) rather than in code:
 
-Populate authorization attributes only after verification. Keep the trusted
-root independently configured. Configure HTTP authentication separately from
-Iroh admission. See the [trust model](/docs/concepts/trust-model/).
+1. As the root operator, use the Rust `aster` CLI to create the root, the fleet
+   namespace, each node's key, and a credential per node
+   ([`aster enroll node`](/docs/reference/cli/#aster-enroll-node)). Put each
+   node's roles in its credential's `aster.role` claim.
+2. Point `[trust]`, `[network]` and `[enrollment]` in `aster.toml`, or the
+   matching `ASTER_*` variables, at those files
+   ([enrollment fields](/docs/reference/configuration/#enrollment-fields)).
+3. Start the server. A missing or malformed value stops it with an error
+   naming the setting; it never starts open by mistake.
 
-Resolve configuration in two layers. The configuration object reads its supported environment/TOML/default settings; a high-level wrapper can then apply explicit arguments and identity-file values. Inspect the final effective values for identity, storage, and policy instead of assuming an environment variable wins every layer.
+Methods' `requires` then match the roles in each caller's verified credential
+on every call, with no application code. Clients use the same configuration
+with their own key and credential and enroll before their first call; they
+also verify the server. The
+[Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+walks through it.
+
+Operate the enrollment state deliberately:
+
+- **State.** `[enrollment] state_path` (default `<storage path>/enrollment.json`)
+  keeps denials and revision watermarks; a server with neither refuses to start.
+  Keep it on persistent storage and with backups, so a revoked node stays
+  revoked after a restart.
+- **Policy source.** Without `replicas`, the server holds the fleet namespace
+  and the root's publication session delivers records into it
+  (`--peer <server>`). With `replicas`, the server synchronizes from them at
+  start and fails the start if none answers within `sync_timeout_ms`.
+- **Revocation.** [`aster enroll revoke`](/docs/reference/cli/#aster-enroll-revoke)
+  refuses the node's next call and closes its connections. Recheck with the
+  revoked node after delivery.
+- **Renewal.** Credentials expire. A server configured with
+  `[enrollment.issuer] delegation_file` runs an online issuer; clients whose
+  credential that server signed renew from it automatically, and any node can
+  name an issuer with `renew_from`.
+
+Lower-level Rust nodes that install their own Gate 0 must enable hooks and set
+the failure mode explicitly: the default hook fallback is fail-open, so a
+missing or stalled admission loop is not a deny policy. `AsterServer` with
+enrollment sets fail-closed hooks itself.
+
+Keep the trusted root independently configured, and its private key offline
+except for signing. Configure HTTP authentication separately from Iroh
+enrollment: an HTTP caller has no enrollment identity. See the
+[trust model](/docs/concepts/trust-model/).
+
+Resolve configuration in layers: defaults, then TOML, then environment, then
+values set in code. Inspect the final effective values for identity, storage,
+and enrollment instead of assuming an environment variable wins every layer.
 
 ## Plan reachability
 

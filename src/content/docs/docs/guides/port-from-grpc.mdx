@@ -22,7 +22,7 @@ Run the [Python first service](/docs/quickstart/python/) before adapting the fra
 | HTTP/2 transport | QUIC transport | Direct, hole-punched, or relayed paths depend on reachability. |
 | Load balancer | Application service selection | An endpoint address identifies one peer; it does not choose among replicas. |
 | TLS certificates | Iroh endpoint identity | Peer authentication uses Ed25519; HTTP listeners still need TLS configuration. |
-| Service mesh sidecar | Review each responsibility | Configure admission, authorization, telemetry, routing, and operations for your deployment. |
+| Service mesh sidecar | Review each responsibility | Configure enrollment, authorization, telemetry, routing, and operations for your deployment. |
 
 ## Step 1: Replace .proto definitions with decorated classes
 
@@ -217,12 +217,12 @@ server.wait_for_termination()
 ```python
 from aster import AsterServer
 
-async with AsterServer(services=[Greeter()], allow_all_consumers=True) as srv:
+async with AsterServer(services=[Greeter()]) as srv:
     print(f"Listening at: {srv.address}")
     await srv.serve()
 ```
 
-This server fragment explicitly permits unenrolled callers for development. Configure admission and method permissions before using real application data.
+With no enrollment configured this server is open, which suits development. Configure enrollment and method permissions before using real application data.
 
 ## What changes
 
@@ -283,7 +283,7 @@ The difference: gRPC uses generated iterator types; Aster uses standard `AsyncIt
 
 Map gRPC metadata, interceptors, and mTLS to Aster's [trust model](/docs/concepts/trust-model/) in three separate steps:
 
-- **Caller identity and credentials:** choose a trusted signing root and enrollment credentials for your deployment. The Python high-level client presents credentials during consumer admission. Direct native RPC paths require their binding's verification/admission integration. Application metadata and non-authentication interceptor behavior need separate migration decisions.
+- **Caller identity and credentials:** create a root and issue each node an enrollment credential with the Rust `aster` CLI, then point each node's `AsterConfig` at its files. `AsterServer` admits only enrolled nodes and `AsterClient` presents its credential when it connects; the roles in the credential's `aster.role` claim replace per-call auth metadata. See the [Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities). Application metadata and non-authentication interceptor behavior need separate migration decisions.
 - **mTLS certificates** become **endpoint identity keys**. Each node has an ed25519 keypair embedded in the QUIC transport. Keep HTTP listener certificates separate from Iroh peer authentication.
 - **Authorization interceptors** become **capability requirements**. Declare `@service(requires=...)` or `@rpc(requires=...)` and the framework enforces them at the method dispatch layer.
 
@@ -292,7 +292,7 @@ Map gRPC metadata, interceptors, and mTLS to Aster's [trust model](/docs/concept
 - **NAT traversal.** Test direct paths, hole punching, and relay access under the deployment's firewall policy. A reachable relay can carry traffic when a direct path is unavailable; network policy can still prevent connection.
 - **Peer-to-peer.** Once a direct path is established (via hole punching or local discovery), traffic flows directly between peers with no intermediary.
 - **Content-addressed contracts.** Each service version gets a deterministic `contract_id` (a hash of its interface). Compare the descriptor to check interface agreement, then execute representative payload and failure tests; a matching ID does not qualify codec behavior for every value.
-- **Discovery.** Python consumer admission returns service information. Replica selection, address distribution, and manifest availability remain deployment responsibilities.
+- **Discovery.** A Python `AsterClient` reads the services a producer advertises when it connects. Replica selection, address distribution, and manifest availability remain deployment responsibilities.
 - **Relay availability.** Deployments still need a reachable network path and may depend on a public or self-hosted relay.
 
 ## Verify the migrated behavior

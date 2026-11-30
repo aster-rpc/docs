@@ -45,7 +45,7 @@ The preview uses the Aster
 Add the pinned SDK:
 
 ```sh
-dotnet add package Aster --version 0.3.893
+dotnet add package Aster --version 0.3.1009
 ```
 
 The runtime requires the patched `Apache.Fory` dependency `1.7.6-aster.1`
@@ -63,6 +63,13 @@ wait is not evidence that a remote mutation was rolled back.
 Coordination mutations return durable results that require explicit
 acknowledgement after application handling. Restore unresolved work from the
 same client journal rather than creating a new client to repeat the mutation.
+
+## Admission
+
+`AsterServer` and `AsterClient` install Enrollment from the `[trust]` and
+`[enrollment]` configuration (`AsterConfig.FromToml` or `FromEnv`); without it
+a server is open. Roles in each peer's credential reach `CapabilityRequirement`
+checks on every call. See [.NET server](/docs/bindings/dotnet/server/#admission-and-method-authorization).
 
 ## Telemetry
 

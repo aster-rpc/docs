@@ -11,8 +11,8 @@ Iroh nodes, so both calls travel through the real network and dispatch path.
 The walkthrough was run on Apple Silicon macOS with JDK 25.0.2 and Maven 3.9.6.
 
 These examples use ephemeral identities, a loopback bind address, disabled
-relays, and open development admission. Use test data and configure
-[identity and authorization](/docs/concepts/trust-model/) before deployment.
+relays, and an open development server (no enrollment configured). Use test
+data and configure [Enrollment](/docs/concepts/trust-model/) before deployment.
 
 ## Get and build the project
 
@@ -147,13 +147,13 @@ import site.aster.server.AsterServer;
 public final class Main {
     public static void main(String[] args) throws Exception {
         var config = AsterConfig.builder().relayMode("disabled")
-            .bindAddr("127.0.0.1:0").allowAllConsumers(true).build();
+            .bindAddr("127.0.0.1:0").build(); // no enrollment configured: open
         var codec = new ForyCodec();
         ForyTags.register(codec.fory(), Echo.Request.class, "hello/Request");
         ForyTags.register(codec.fory(), Echo.Response.class, "hello/Response");
         try (var server = AsterServer.builder().config(config).codec(codec).service(new Echo(), new EchoDispatcher()).build().get(15, TimeUnit.SECONDS);
              var client = AsterClient.builder().config(config).codec(codec)
-                 .consumerAdmission(false).build().get(15, TimeUnit.SECONDS)) {
+                 .build().get(15, TimeUnit.SECONDS)) {
             var reply = client.call(server.node().nodeAddr(), "Echo", "hello",
                 new Echo.Request("Java"), Echo.Response.class,
                 CallOptions.DEFAULT.withTimeout(java.time.Duration.ofSeconds(5))).get(10, TimeUnit.SECONDS);
@@ -171,9 +171,11 @@ public final class Main {
 
 A separate producer and consumer each need their own registered codec. Pass a
 trusted `NodeAddr` to the consumer and keep the producer alive while it serves.
-The example disables the consumer handshake to demonstrate direct RPC against
-an open server. Protected deployments need the admission workflow or a
-pre-admitted peer, as described in the client guide.
+The server has no enrollment configured, so it is open and the client needs no
+credential. To admit only enrolled nodes, configure Enrollment from
+`aster.toml` or `ASTER_*` variables with credentials from the Rust `aster`
+CLI; the code does not change. See the
+[JVM server guide](/docs/bindings/java/server/#enrollment-and-capabilities).
 
 ## Troubleshooting
 

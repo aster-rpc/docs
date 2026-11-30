@@ -27,7 +27,7 @@ Start both processes on the same machine before trying separate networks.
 :::note[Verified preview example]
 The producer/consumer examples were run in isolated projects on Apple Silicon
 macOS with Python 3.13 and Node.js 22/26.
-They use permissive development admission. Other operating systems and
+They run open servers with no enrollment configured. Other operating systems and
 cross-network paths were not validated in this walkthrough.
 :::
 
@@ -53,12 +53,12 @@ cross-network paths were not validated in this walkthrough.
 <Tabs syncKey="language">
 <TabItem label="Python">
 
-Install the Python package from [Forgejo packages](https://forge.emrul.dev/Aster/-/packages). Choose the wheel for your platform from the [Python artifact list](https://forge.emrul.dev/api/v1/packages/Aster/generic/aster-python/0.3.893/files): Apple Silicon macOS, Linux x86-64 or ARM64 (glibc 2.34+), or Windows x86-64.
+Install the Python package from [Forgejo packages](https://forge.emrul.dev/Aster/-/packages). Choose the wheel for your platform from the [Python artifact list](https://forge.emrul.dev/api/v1/packages/Aster/generic/aster-python/0.3.1009/files): Apple Silicon macOS, Linux x86-64 or ARM64 (glibc 2.34+), or Windows x86-64.
 
 For example, on Apple Silicon macOS:
 
 ```bash
-python -m pip install https://forge.emrul.dev/api/packages/Aster/generic/aster-python/0.3.893/aster_rpc-0.3.893-cp39-abi3-macosx_11_0_arm64.whl
+python -m pip install https://forge.emrul.dev/api/packages/Aster/generic/aster-python/0.3.1009/aster_rpc-0.3.1009-cp39-abi3-macosx_11_0_arm64.whl
 ```
 
 Use the corresponding wheel URL on other platforms. Python 3.9–3.13 is required. The optional CLI is independently versioned; see the [CLI reference](/docs/reference/cli) for installation and its validation limits.
@@ -78,7 +78,7 @@ Add this scope mapping to your project's `.npmrc`:
 Then install the pinned preview and TypeScript compiler:
 
 ```bash
-npm install @aster-rpc/aster@0.3.893
+npm install @aster-rpc/aster@0.3.1009
 npm install --save-dev typescript@^5 @types/node
 ```
 
@@ -177,7 +177,7 @@ from aster import AsterServer
 
 
 async def main():
-    async with AsterServer(services=[HelloService()], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[HelloService()]) as srv:
         print("Producer ready at:", srv.address)
         await srv.serve()
 
@@ -203,8 +203,7 @@ import { AsterServer } from '@aster-rpc/aster';
 import { HelloService } from './service.js';
 
 const server = new AsterServer({
-  services: [new HelloService()],
-  allowAllConsumers: true, // Development only: no enrollment required.
+  services: [new HelloService()], // No enrollment configured: an open server.
 });
 await server.start();
 console.log("Producer ready at:", server.address);
@@ -231,10 +230,10 @@ exit with an unsettled top-level-await warning and leave consumers waiting.
 </TabItem>
 </Tabs>
 
-These examples explicitly allow unenrolled consumers for development. With no identity configured, the server:
+These examples configure no enrollment, so the server is open for development. With no identity or enrollment configured, the server:
 
 - Generates an ephemeral node identity.
-- Opens the consumer gate so consumers can connect without credentials.
+- Admits any peer that has its address; there are no credentials to check.
 - Serves RPC, blobs, docs, and gossip on a single endpoint.
 - Prints an `aster1...` address for consumers to connect to.
 
@@ -324,7 +323,7 @@ $env:ASTER_ENDPOINT_ADDR="<paste from producer output>"; node consumer.js
 
 ## Connection behavior
 
-The producer publishes its contract and prints an `aster1...` address. The consumer uses that address to connect, discover the contract, and invoke the greeting method. Transport authentication verifies the endpoint key; open development mode admits consumers without enrollment credentials.
+The producer publishes its contract and prints an `aster1...` address. The consumer uses that address to connect, discover the contract, and invoke the greeting method. Transport authentication verifies the endpoint key; a server without enrollment configured admits consumers without credentials.
 
 Development mode uses an ephemeral identity, so the address changes after a restart. To try separate machines, copy the current address into the consumer’s `ASTER_ENDPOINT_ADDR`. Each machine needs a reachable direct or relay path.
 
@@ -336,8 +335,10 @@ running until you stop it with Ctrl+C. If the result does not appear:
 - Confirm the producer is still running and copy its current address again.
 - If TypeScript reports missing metadata, run `npx aster-gen` and `npx tsc`
   from the project directory before starting the producer.
-- If admission is refused, check the explicit development admission flag
-  instead of assuming that a new identity opens access.
+- If the connection is refused, check that the producer's environment does
+  not configure enrollment (for example `ASTER_ENROLLMENT_AUDIENCE` or
+  `ASTER_ENROLLMENT_CREDENTIAL`): a server with enrollment admits only
+  enrolled nodes.
 - If the call reports an unknown service or method, use the matching tab
   for both processes: the Python method is `say_hello`, the TypeScript
   method is `sayHello`.

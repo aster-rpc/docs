@@ -18,8 +18,8 @@ source archive supplies its matching C header. Use these inputs together.
 The short vanity-module `go get` installation is not a validated alternative
 to this setup.
 
-The example uses ephemeral identities and open admission on loopback with
-relays disabled. Configure [identity and authorization](/docs/concepts/trust-model/)
+The example uses ephemeral identities and an open server on loopback with
+relays disabled. Configure [identity and enrollment](/docs/concepts/trust-model/)
 before using it outside development.
 
 ## Get the source and native runtime
@@ -32,8 +32,8 @@ and extract [hello-go.zip](/examples/hello-go.zip) there. Keep `hello-go` beside
 curl -fL https://codeload.github.com/aster-rpc/aster-rpc/tar.gz/54631e28d90e23264ee3e9affa9f026999505414 -o sdk.tar.gz
 mkdir sdk
 tar -xzf sdk.tar.gz --strip-components=1 -C sdk
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.893/libaster_transport_ffi-osx-arm64.tar.gz
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.893/FFI-SHA256SUMS
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/libaster_transport_ffi-osx-arm64.tar.gz
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/FFI-SHA256SUMS
 awk '$2 == "libaster_transport_ffi-osx-arm64.tar.gz"' FFI-SHA256SUMS | shasum -a 256 -c -
 mkdir native
 tar -xzf libaster_transport_ffi-osx-arm64.tar.gz -C native
@@ -130,7 +130,7 @@ func run() error {
 			return nil
 		}),
 	)
-	cfg := aster.AsterConfig{RelayMode: "disabled", BindAddr: "127.0.0.1:0", AllowAllConsumers: true}
+	cfg := aster.AsterConfig{RelayMode: "disabled", BindAddr: "127.0.0.1:0"}
 	server, err := aster.StartServer(ctx, aster.ServerOptions{Config: cfg, Services: []*aster.Service{service}})
 	if err != nil {
 		return err
@@ -185,10 +185,15 @@ and stays alive until its application shutdown signal. The consumer passes the
 received ticket to `ConnectTicket`. A non-local deployment needs appropriate
 bind and relay configuration.
 
-Go dials RPC directly; it does not perform the high-level consumer
-credential handshake. For protected deployments, admit verified peer IDs and
-configure method attributes in your application. An address ticket alone does
-not grant access.
+An address ticket alone does not grant access to a protected server.
+Protection is Enrollment, configured rather than coded: the Rust `aster` CLI
+issues the root, the fleet namespace and each node's credential
+file; `aster.toml` or `ASTER_*` variables point `ConfigFromTOML` /
+`ConfigFromEnv` at them; `StartServer` then admits only enrolled nodes, and
+`StartClient` enrolls with the server before its first call. Roles come from
+each credential, so `Requires` needs no further code. Follow the
+[Go server](/docs/bindings/go/server/#admission-and-authorization) and the
+[Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities).
 
 ## Troubleshooting
 
@@ -196,7 +201,8 @@ not grant access.
 - Missing native symbols/library: check `CGO_LDFLAGS`, architecture, and release match.
 - ABI mismatch: do not combine current Go source with an older native release.
 - Contract rejection for `[]byte`: use the `fory:"type=bytes"` field tag for binary data.
-- A connection refusal from a protected server requires peer admission.
+- A connection refusal from an enrolled server means this client has no valid
+  credential for its root and audience, or has been revoked.
 
 Continue with the [Go server](/docs/bindings/go/server/),
 [Go client](/docs/bindings/go/client/), and [release compatibility](/docs/reference/compatibility/).

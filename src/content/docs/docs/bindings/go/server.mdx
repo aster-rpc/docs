@@ -39,10 +39,8 @@ canonical contract ID or a validation error.
 
 ```go
 server, err := aster.StartServer(ctx, aster.ServerOptions{
-    Config: aster.AsterConfig{
-        RelayMode: "disabled", BindAddr: "127.0.0.1:0",
-        AllowAllConsumers: true, // Local development only.
-    },
+    // No enrollment configured: an open server for local development.
+    Config: aster.AsterConfig{RelayMode: "disabled", BindAddr: "127.0.0.1:0"},
     Services: []*aster.Service{service},
     HandlerTimeout: 30*time.Second,
 })
@@ -57,12 +55,14 @@ The server serves after `StartServer` returns; there is no separate `Serve`
 step. Keep your process alive until its application shutdown signal, then
 close the server. For a standalone producer, wait on a signal-derived context.
 The example's loopback binding and disabled relays restrict it to local use.
+Without enrollment configured any peer that reaches it can call it.
 
 | Option | Meaning |
 | --- | --- |
-| `Config` | Node identity, storage, bind address, relays, and protocol settings |
+| `Config` | Node identity, storage, bind address, relays, protocol settings, and enrollment |
 | `Services` | Shared or session-scoped service definitions |
-| `Gate` | Optional caller-owned connection admission policy |
+| `Gate` | Optional caller-owned Gate-0 policy for a server without enrollment |
+| `EnrollmentPolicy`, `EnrollmentRoles` | Override the configured admission policy and claim-to-role mapping |
 | `Interceptors` | Go application hooks around handler execution |
 | `HandlerTimeout` | Global handler cap; zero uses 300 seconds, negative disables the cap |
 | `MaxSessionsPerConnection` | Session limit; default 1024 |
@@ -114,20 +114,59 @@ mutable application state, including state shared by calls in one session.
 
 ## Admission and authorization
 
-The default server-owned gate is protected. `Config.AllowAllConsumers=true`
-selects open development mode. A ticket supplies addressing information; it
+A server is open exactly when its configuration does not enable enrollment.
+There is no "allow all" switch. A ticket supplies addressing information; it
 does not itself admit a peer.
 
-The Go wrapper does not implement the high-level consumer credential handshake.
-For protected deployments, configure the gate and admit verified peer IDs
-through your application. `OnNonRPC` can receive admission-protocol connections
-for an application-supplied handler; that callback owns and must close them.
-Do not advertise a credential workflow just by enabling its ALPN.
+To admit only enrolled nodes, produce the root, the fleet namespace, and each
+node's key and credential files with the Rust `aster` CLI (see
+[`aster enroll node`](/docs/reference/cli/#aster-enroll-node)), then point the
+configuration at them and start the server:
+
+```toml
+[trust]
+root_pubkey = "<ROOT>"
+enrollment_credential = "server.cred"     # aster enroll node --out server.cred
+
+[network]
+secret_key_file = "server.key"            # aster key node generate --out server.key
+
+[enrollment]
+audience = "mission-control"
+fleet_namespace = "<FLEET>"
+state_path = "/var/lib/mc/enrollment.json"
+```
+
+```go
+cfg, err := aster.ConfigFromTOML("aster.toml") // or aster.ConfigFromEnv()
+if err != nil { return err }
+server, err := aster.StartServer(ctx, aster.ServerOptions{Config: cfg, Services: services})
+```
+
+`cfg.IsEnrollmentEnabled()` reports whether the server installs Enrollment.
+Once enabled, a missing or malformed value fails `StartServer` with an error
+naming the setting; it never falls back to an open node. Enrollment owns Gate 0,
+so `ServerOptions.Gate` together with enrollment is an error. The keys and
+their `ASTER_*` variables are listed under
+[enrollment fields](/docs/reference/configuration/#enrollment-fields) and
+[trust fields](/docs/reference/configuration/#trust-fields).
 
 Use `Requires(RequireRole("operator"))` on a method, or `WithRequires` on a
-service. Populate `server.SetPeerAttributes` only from verified identity data.
-Rust checks capabilities before invoking Go; untrusted request metadata must
-not become trusted role attributes.
+service. A peer's roles come from the comma-separated `aster.role` claim of its
+verified credential (and any `Enrollment.Roles` mappings), so `Requires` works
+with no application code. Rust evaluates the roles on every call before
+invoking Go: a root revocation (`aster enroll revoke --peer <server>`) refuses
+the peer's next call and closes its connections. Untrusted request metadata
+never becomes a role. `server.SetPeerAttributes` remains an escape hatch for
+roles decided at runtime; roles from a credential win on a clash.
+
+`server.Enrollment()` exposes status, peer claims, `CheckPeer` and revocation
+events; `server.Issuer()` is set when `[enrollment.issuer] delegation_file`
+makes the server an online issuer. The
+[Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+walks through the operator steps. Servers that relied on the retired consumer
+admission should follow the
+[migration note](/docs/concepts/trust-model/#migrate-from-consumer-admission).
 
 ## Errors, deadlines, and cleanup
 

@@ -5,8 +5,8 @@ description: "Connect from TypeScript, choose typed or dynamic calls, and manage
 ---
 
 `AsterClientWrapper` calls service methods hosted by another peer. It owns the
-transport connection, performs consumer admission, and discovers the services
-the producer offers. Keep it alive while calls and streams are in flight, then
+transport connection, enrolls with the producer when enrollment is configured,
+and discovers the services the producer offers. Keep it alive while calls and streams are in flight, then
 close it when those owners finish.
 
 ## Before you start
@@ -22,9 +22,9 @@ serialization still depends on the producer manifest and codec.
 
 ## AsterClientWrapper
 
-Use the wrapper for consumer admission and discovery over QUIC. A protected
-producer also requires a provisioned identity or enrollment credential. The
-placeholder ticket below must be replaced with the producer's address.
+Use the wrapper for discovery and calls over QUIC. Against an open producer
+(no enrollment configured) no credential is needed. The placeholder ticket
+below must be replaced with the producer's address.
 
 ```typescript
 import { AsterClientWrapper } from '@aster-rpc/aster';
@@ -51,26 +51,53 @@ try {
 |--------|------|---------|-------------|
 | `address` | `string` | `undefined` | `aster1...` ticket of the producer to connect to |
 | `transport` | `AsterTransport` | `undefined` | Pre-built transport (for tests). Mutually exclusive with `address`. |
-| `config` | `Partial<AsterConfig>` | `{}` | Override config values |
-| `identity` | `string` | `undefined` | Path to a `.aster-identity` TOML file |
-| `peer` | `string` | `undefined` | Peer name to load from the identity file |
-| `enrollmentCredentialFile` | `string` | `undefined` | Path to a `.cred` enrollment credential for trusted-mode servers |
+| `config` | `Partial<AsterConfig>` | `{}` | Overlaid on `AsterConfig.fromEnv()`; carries the enrollment credential (`enrollmentCredentialFile` or `enrollmentCredentialChain`) and the `enrollment` section |
+| `identity` | `string` | `undefined` | Path to a `.aster-identity` file whose `[node] secret_key` pins this node's key |
+| `peer` | `string` | `undefined` | Peer name for identity file lookup |
 
 ### Methods
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `connect()` | `Promise<void>` | Run consumer admission against the producer and discover services |
+| `connect()` | `Promise<void>` | Enroll with the producer when enrollment is configured, then open the RPC connection |
 | `proxy(name)` | `Promise<ProxyClient>` | Dynamic proxy using manifest-synthesized XLANG types. |
 | `client(ServiceClass)` | `Promise<typed client>` | Typed client built from a generated client class |
-| `close()` | `Promise<void>` | Close the underlying QUIC connections |
+| `close()` | `Promise<void>` | Stop renewal and close the underlying QUIC connections |
+| `isRenewing()` | `Promise<boolean>` | Whether this client renews its enrollment credential |
+| `credential()` | `Promise<string \| null>` | The credential chain this client currently presents |
 
 ### Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `connected` | `boolean` | Whether `connect()` has succeeded |
-| `services` | `ServiceSummary[]` | Services discovered during admission |
+| `enrolled` | `boolean` | Whether the client enrolled with the server |
+| `services` | `ServiceSummary[]` | Services discovered by `listServices()`, or by `connect()` when the server announces a contract registry |
+
+### Connect to an enrolled server
+
+A server with Enrollment configured admits only nodes holding a credential
+from its root. The client needs no code change, only configuration: its own
+key file and credential (from [`aster enroll node`](/docs/reference/cli/#aster-enroll-node))
+and the same root, audience and fleet namespace as the server.
+
+```bash
+ASTER_SECRET_KEY_FILE=agent.key ASTER_ENROLLMENT_CREDENTIAL=agent.cred \
+ASTER_ROOT_PUBKEY=$ROOT ASTER_ENROLLMENT_AUDIENCE=mission-control \
+ASTER_ENROLLMENT_FLEET_NAMESPACE=$FLEET bun run agent.ts aster1...
+```
+
+`connect()` presents the credential over the reciprocal enrollment handshake
+(the client verifies the server too), synchronizes the fleet namespace the
+server offers, and renews the credential from `enrollment.renewFrom` or from
+the server when the server signed it. A node without a credential cannot
+connect, and any misconfiguration or refusal rejects `connect()` with an error
+naming the problem. A call without a role the method `requires` fails with
+`PERMISSION_DENIED`; after a root revocation the next call is refused and the
+connection closes. See the
+[configuration keys](/docs/reference/configuration/#enrollment-fields) and
+[migrating from consumer admission](/docs/concepts/trust-model/#migrate-from-consumer-admission)
+for the retired JSON and `.aster-identity` consumer credentials.
 
 ## Lower-level: createClient
 

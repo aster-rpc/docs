@@ -38,7 +38,7 @@ Define services in application code using the language's decorators, annotations
 
 ## Access control and discovery
 
-Configured enrollment workflows can establish deployment membership. Method capability requirements restrict calls after admission. These protections depend on the configured trust policy; the quickstart's development settings allow unauthenticated application access. Read the [trust model](/docs/concepts/trust-model/) before deploying with sensitive data.
+Enrollment admits only nodes holding a credential from your root, and the roles in each credential decide which methods a caller may invoke. Both are switched on by configuration; the quickstarts run open servers with no enrollment configured. Read the [trust model](/docs/concepts/trust-model/) before deploying with sensitive data.
 
 The [service registry](/docs/concepts/discovery/) uses Iroh documents, blobs, and gossip to replicate contract and endpoint information between participating peers. Applications can also connect using an explicit endpoint address.
 

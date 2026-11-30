@@ -25,9 +25,9 @@ Add these dependencies when defining RPC payloads:
 
 ```toml
 [dependencies]
-aster = { version = "=0.3.893", registry = "aster", features = ["rpc"] }
-fory-core = "=1.7.6"
-fory-derive = "=1.7.6"
+aster = { version = "=0.3.1009", registry = "aster", features = ["rpc"] }
+fory-core = "=1.7.7"
+fory-derive = "=1.7.7"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -53,8 +53,8 @@ or serialized decisions; each adds its own permissions and resource lifetime.
 | Feature | Default | Purpose |
 | --- | --- | --- |
 | `blobs`, `docs`, `gossip` | Yes | Content storage, replicated documents, and gossip |
-| `attestation` | Yes | Ownership attestation helpers |
 | `rpc` | No | Service macros, dispatch, clients, and Fory payloads |
+| `enrollment` | No | Enrollment for `AsterServer` and `AsterClient` from `[trust]` and `[enrollment]` configuration; use with `rpc` and `docs` |
 | `hooks` | No | Admission API; also enable hooks in node configuration |
 | `discovery` | No | Local discovery API |
 | `otel` | No | Shared OpenTelemetry integration |
@@ -111,9 +111,11 @@ operations whose application behavior is idempotent. A dropped response does
 not establish that the server performed no work.
 
 Use `#[rpc(requires = require_role("operator"))]` to require a role on a
-method, importing `require_role` from `aster::rpc`. Populate the server's
-`AttributeStore` from verified admission logic. Methods without a requirement
-remain callable by admitted peers; see the [trust model](/docs/concepts/trust-model/).
+method, importing `require_role` from `aster::rpc`. With enrollment configured,
+the caller's roles come from its verified credential on every call; otherwise
+populate the server's `AttributeStore` from verified admission logic. Methods
+without a requirement remain callable by admitted peers; see the
+[trust model](/docs/concepts/trust-model/).
 
 ## Access the native stack
 

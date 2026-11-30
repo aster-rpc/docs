@@ -14,7 +14,8 @@ types, a HelloService with a say_hello method, a producer, and a consumer. The
 producer should print its Aster address. The consumer should take that address
 as configuration, call the service with the name World, and print Hello, World!
 
-Use the guide's explicit allow_all_consumers=True development configuration for this local demonstration. Do not
+Run the producer without enrollment configured, as the guide does: such a
+server is open to any caller, which suits this local demonstration. Do not
 describe it as a production authorization setup. Do not open public firewall
 ports, commit credentials, or change machine-wide networking settings.
 

@@ -35,13 +35,13 @@ import site.aster.server.AsterServer
 
 fun main() {
     val config = AsterConfig.builder().relayMode("disabled")
-        .bindAddr("127.0.0.1:0").allowAllConsumers(true).build()
+        .bindAddr("127.0.0.1:0").build() // no enrollment configured: open
     val codec = ForyCodec()
     ForyTags.register(codec.fory(), Echo.Request::class.java, "hello/Request")
     ForyTags.register(codec.fory(), Echo.Response::class.java, "hello/Response")
     AsterServer.builder().config(config).codec(codec).service(Echo(), EchoDispatcher())
         .build().get(15, TimeUnit.SECONDS).use { server ->
-        AsterClient.builder().config(config).codec(codec).consumerAdmission(false)
+        AsterClient.builder().config(config).codec(codec)
             .build().get(15, TimeUnit.SECONDS).use { client ->
             val reply = client.call(server.node().nodeAddr(), "Echo", "hello",
                 Echo.Request("Kotlin"), Echo.Response::class.java,
@@ -101,8 +101,11 @@ release mechanism.
 
 ## Trust and telemetry
 
-Use the JVM admission and verified-attribute APIs. Kotlin properties or caller
-metadata must not substitute for authenticated peer roles. Rust metrics and
+Enrollment is configured exactly as in Java (`AsterConfig.fromEnv()` or
+`fromFile(..)`): roles come from each peer's verified credential and reach
+`requires` with no Kotlin code; see the [JVM server reference](/docs/bindings/java/server/#enrollment-and-capabilities).
+Kotlin properties or caller metadata must not substitute for authenticated
+peer roles. Rust metrics and
 traces and the SLF4J log bridge are shared with Java.
 
 Continue with the [JVM server reference](/docs/bindings/java/server/) and

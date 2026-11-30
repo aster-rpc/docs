@@ -65,7 +65,7 @@ from hello_service import HelloService
 from aster import AsterServer
 
 async def main():
-    async with AsterServer(services=[HelloService()], allow_all_consumers=True) as srv:
+    async with AsterServer(services=[HelloService()]) as srv:
         print(f"Endpoint address: {srv.address}")
         print("Waiting for connections... (Ctrl+C to stop)")
         await srv.serve()
@@ -75,7 +75,7 @@ asyncio.run(main())
 
 **Line by line:**
 
-- `AsterServer(services=[HelloService()], allow_all_consumers=True)` creates a producer that hosts one service. The server creates a node, registers the service, and explicitly permits unenrolled consumers for this example.
+- `AsterServer(services=[HelloService()])` creates a producer that hosts one service. The server creates a node and registers the service. No enrollment is configured, so the server is open: any peer with its address can call it.
 - `async with` starts the server; awaiting `serve()` keeps this standalone producer running. Leaving the context closes the server.
 - `srv.address` is the `aster1...` connection address that consumers need to connect.
 
@@ -101,14 +101,14 @@ asyncio.run(main())
 **Line by line:**
 
 - `AsterClient()` reads the producer address from `ASTER_ENDPOINT_ADDR`, set below. The address identifies the peer and provides connection hints.
-- `async with` calls `connect()`, which creates a QUIC endpoint and runs the admission handshake to discover available services.
+- `async with` calls `connect()`, which creates a QUIC endpoint, opens the RPC connection and reads the services the producer advertises.
 - `client.client(HelloService)` returns a typed stub. The stub's `say_hello` method serializes the request, sends it over QUIC, deserializes the response, and returns it.
 
 ## Running it
 
 Open two terminals in the project directory and activate the same Python
-environment. This producer explicitly accepts consumers without enrollment
-credentials.
+environment. This producer has no enrollment configured, so it accepts
+consumers without credentials.
 
 **Terminal 1 -- producer:**
 
@@ -141,9 +141,9 @@ Hello, World!
 
 1. The producer starts a node and publishes `HelloService`. Its printed address
    contains the endpoint identity and connection hints.
-2. The consumer connects using that address. The Python wrapper performs
-   consumer admission and obtains service information. The explicit open flag
-   permits this example's unenrolled caller.
+2. The consumer connects using that address and obtains service information.
+   With no enrollment configured on the producer, it admits this caller
+   without a credential.
 3. `client.client(HelloService)` supplies a typed interface. Calling `say_hello`
    serializes `HelloRequest`, sends the RPC, and waits for a response.
 4. The server dispatches the request to your Python method and returns its
@@ -158,5 +158,5 @@ the service or method is missing, confirm both terminals use the same files.
 ## Next steps
 
 - Choose stable wire names and extend the contract: [Define a Service](/docs/guides/define-a-service)
-- Connect with credentials: [Dial a Service](/docs/guides/dial-a-service)
+- Connect with credentials: [Dial a Service](/docs/guides/dial-a-service) and the [Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
 - Add streaming methods: [Define a Service -- Streaming](/docs/guides/define-a-service#server-streaming-server_stream--serverstream)

@@ -29,7 +29,7 @@ covered in [TypeScript build setup](/docs/guides/typescript-build-setup/).
 This pair was executed on Apple Silicon macOS with the public Python package
 and Node SDK. It tests one string request and response over a real peer
 connection. It does not qualify other payload shapes, streaming patterns, or
-language pairs. The producer uses permissive development admission.
+language pairs. The producer is an open development server with no enrollment configured.
 
 ## Call Python from JavaScript
 
@@ -126,7 +126,7 @@ behavior or support for every value. Byte-for-byte equality is not a general
 requirement for ordinary XLANG payload interoperability; compare the decoded
 values and call behavior.
 
-If the call fails before dispatch, check connectivity and admission first.
+If the call fails before dispatch, check connectivity and, for an enrolled server, the client's credential first.
 For an unknown method, check the exact published name. For codec failures,
 check wire names, fields, and registration. A document-sync warning is not an
 RPC result; use the returned response or error to assess the call.

@@ -1,6 +1,6 @@
 ---
 title: Rust server
-description: Build a Rust server with typed services, streaming handlers, session factories, admission, and lifecycle control.
+description: Build a Rust server with typed services, streaming handlers, session factories, enrollment, and lifecycle control.
 slug: docs/bindings/rust/server
 ---
 
@@ -25,7 +25,7 @@ An application server has three responsibilities:
 
 - Register the service implementations callers may invoke.
 - Keep the runtime alive while those services are needed.
-- Apply an admission and authorization policy appropriate to the deployment.
+- Configure enrollment and method requirements appropriate to the deployment.
 
 Start with one shared service. Add streaming when one call needs multiple
 messages, or sessions when a client needs its own service state across calls.
@@ -52,6 +52,17 @@ permission to invoke protected methods. `run(self).await` consumes the server an
 keeps a standalone producer alive.
 For an application with its own lifetime, keep the server handle and call
 `shutdown().await` when the application stops.
+
+The `AsterServer` owns the serving lifetime, so **dropping it stops serving**.
+The drop (from any thread, and during runtime teardown) seals admission at once,
+marks readiness false, ends every unfinished call with `CANCELLED` "server
+closed" while the transport can still carry it, and stops the HTTP and health
+listeners and any coordination voter on a cleanup thread, never on the dropping
+thread. It does not flush, does not close the `Node` (a clone from `node()` stays
+usable) and does not remove discovery entries at once. Cancelling the future of
+`run`, `shutdown` or `drain` stops the server the same way. There is no detach:
+a supervisor keeps the `AsterServer`, or the task running `run()`, and stops it
+explicitly. Dropping a low-level `ServerHandle` still detaches.
 
 ## Configuration and identity
 
@@ -121,23 +132,56 @@ concurrent method calls and avoid using peer identity alone as a session key.
 See [session-scoped services](/docs/concepts/session-scoped-services/) for the
 shared protocol rules.
 
-## Admission and capabilities
+## Enrollment and capabilities
 
-The minimal Rust tutorial is permissive. Rust's high-level server does not
-perform Python's credential enrollment/consumer-admission workflow. Enable
-admission hooks and implement the policy required by your deployment. Take the
-admission receiver with `take_admission()` and keep the handler running.
-Configure fail-closed behavior where a missing or failed policy must deny access;
-enabling hooks alone is not an authorization policy.
+The minimal Rust tutorial has no enrollment configured, so its server is open.
+To admit only enrolled nodes, enable the `enrollment` Cargo feature (with `rpc`
+and the default `docs`) and configure `[trust]` and `[enrollment]`; the code
+does not change:
 
-`#[rpc(requires = require_role("operator"))]` adds a method requirement when
-`require_role` is imported from `aster::rpc`. Supply verified attributes through
-an `AttributeStore`; a caller's metadata is not trusted role evidence. The
-Rust dispatcher enforces requirements before entering the handler.
+```rust
+let server = AsterServer::builder()
+    .config(AsterConfig::from_env()?)   // or AsterConfig::from_file("aster.toml")?
+    .service(EchoServer::new(EchoImpl))
+    .start()
+    .await?;
+```
+
+1. The root operator issues the root, the fleet namespace and each node's
+   credential with the [Rust `aster` CLI](/docs/reference/cli/#aster-enroll-node).
+2. `aster.toml` or `ASTER_*` variables point at them; see
+   [enrollment fields](/docs/reference/configuration/#enrollment-fields).
+3. `start()` validates every setting, turns on fail-closed hooks, installs
+   Enrollment, and serves the handshake. A missing or malformed value fails
+   `start()` with `InvalidArgument` naming the setting.
+
+Each peer's roles come from the `aster.role` claim of its verified credential
+and are read on every call, so `#[rpc(requires = require_role("operator"))]`
+works with no application code (import `require_role` from `aster::rpc`). A
+root revocation refuses the peer's next call and closes its connections.
+Methods without a requirement stay open to every enrolled node.
+[Mission Control chapter 5](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+runs the whole flow.
+
+| Builder or accessor | Purpose |
+| --- | --- |
+| `enrollment_policy(policy)` | Replace the configured admission policy with an `AdmissionPolicy` |
+| `enrollment_roles(mapping)` | Replace the configured claim-to-role `RoleMapping` |
+| `server.enrollment()` | The installed `Enrollment`, when configured |
+| `server.issuer()` | The online issuer, when `[enrollment.issuer]` is configured |
+
+Without enrollment you can still wire admission yourself: enable hooks, take
+the admission receiver with `take_admission()` and keep the handler running,
+and supply verified attributes through an `AttributeStore`. Configure
+fail-closed behavior where a missing or failed policy must deny access; enabling
+hooks alone is not an authorization policy. A caller's metadata is never
+trusted role evidence. The Rust dispatcher enforces requirements before
+entering the handler.
 
 HTTP has a separate authentication boundary. Use the [HTTP guide](/docs/guides/http/)
 for `with_http` and authentication rather than assuming an HTTP caller has an
-Iroh-authenticated peer identity.
+Iroh-authenticated peer identity. HTTP callers never receive enrollment roles,
+so serve enrollment-gated services over Iroh only.
 
 ## Deadlines, errors, and shutdown
 

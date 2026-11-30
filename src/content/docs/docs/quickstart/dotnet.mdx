@@ -13,8 +13,8 @@ The project targets `net9.0`. It was run on Apple Silicon macOS with .NET SDK
 10.0.301 and .NET runtime 9.0.4.
 
 These examples use ephemeral identities, a loopback bind address, disabled
-relays, and open development admission. Use test data and configure
-[identity and authorization](/docs/concepts/trust-model/) before deployment.
+relays, and an open server. Use test data and configure
+[identity and enrollment](/docs/concepts/trust-model/) before deployment.
 
 ## Get the project
 
@@ -44,8 +44,8 @@ The managed package needs its native runtime beside the application. On
 Apple Silicon macOS, run inside `hello-dotnet`:
 
 ```sh
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.893/libaster_transport_ffi-osx-arm64.tar.gz
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.893/FFI-SHA256SUMS
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/libaster_transport_ffi-osx-arm64.tar.gz
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/FFI-SHA256SUMS
 awk '$2 == "libaster_transport_ffi-osx-arm64.tar.gz"' FFI-SHA256SUMS | shasum -a 256 -c -
 tar -xzf libaster_transport_ffi-osx-arm64.tar.gz
 ```
@@ -84,7 +84,7 @@ var service = ServiceDefinition.Create("Echo", 1)
     .Build();
 var config = new AsterConfig { RelayMode = "disabled", BindAddr = "127.0.0.1:0" };
 await using var server = await AsterServer.StartAsync(new AsterServerOptions {
-    Config = config with { AllowAllConsumers = true }, Services = { service }
+    Config = config, Services = { service }
 });
 await using var client = await AsterClient.StartAsync(config);
 client.RegisterTypes(service);
@@ -123,14 +123,22 @@ lifetime. The consumer passes the received `AsterTicket` to `ConnectAsync`.
 Use a network-appropriate bind/relay configuration when the peer is not on the
 same machine; the sample intentionally uses loopback.
 
+To admit only enrolled nodes, configure rather than code it: the Rust `aster` CLI issues the root, the fleet namespace and each node's
+credential file; `aster.toml` or `ASTER_*` variables point
+`AsterConfig.FromToml` / `FromEnv` at them; `AsterServer` then admits only
+enrolled nodes, and `AsterClient` enrolls with the server before its first
+call. Follow the [.NET server](/docs/bindings/dotnet/server/#admission-and-method-authorization)
+and the [Mission Control auth chapter](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities).
+
 ## Troubleshooting
 
 - A native-library loading failure usually means the library was not copied
   into output, has the wrong architecture, or depends on a missing system library.
 - An ABI mismatch means the managed and native releases are not compatible.
 - A Fory restore failure requires the Aster source mapping for `Apache.Fory`.
-- A protected-gate refusal requires admission of the client's peer identity;
-  passing an address ticket alone does not grant access.
+- A refusal from an enrolled server means this client has no valid credential
+  for its root and audience, or has been revoked; an address ticket alone does
+  not grant access.
 
 Continue with the [.NET server](/docs/bindings/dotnet/server/),
 [.NET client](/docs/bindings/dotnet/client/), and [operations](/docs/guides/operations/).

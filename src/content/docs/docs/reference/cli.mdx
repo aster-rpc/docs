@@ -1,25 +1,30 @@
 ---
 title: CLI reference
 slug: "docs/reference/cli"
-description: "Inspect contracts, sign credentials, call peers, and understand separate CLI and registry prerequisites."
+description: "Issue enrollment credentials, inspect contracts, call peers, and understand separate CLI and registry prerequisites."
 ---
 
 
-The `aster` CLI supports contract inspection, credential signing, and calls to
-running services. Use it when you need to check an interface or exercise a peer
-without writing a client application. Servers run through the SDK in the
-language you choose.
+Two command-line tools are named `aster`. The **Rust CLI** (`aster-cli` in the
+SDK repository) creates the deployment root, node keys and enrollment
+credentials, and revokes nodes. The **Python CLI** (`aster-cli` on the Python
+package index) inspects contracts and calls running services. Servers run
+through the SDK in the language you choose.
 
-| Task | Requires a remote peer? | Starting command |
-| --- | --- | --- |
-| Record a Python service's interface | No; service module must be importable | `aster contract gen` |
-| Create an operator root or sign credentials | No; trusted signing key required | `aster trust` or `aster enroll node` |
-| Inspect and call a service | Yes; address and any required credentials | `aster shell` or `aster call` |
-| Publish or request access through `@aster` | Yes; configured registry service and identity | `aster publish` or `aster access` |
+| Task | CLI | Requires a remote peer? | Starting command |
+| --- | --- | --- | --- |
+| Create the root, fleet namespace, node keys and credentials | Rust | No; the root key is required | [`aster key root generate`](#aster-key), [`aster enroll node`](#aster-enroll-node) |
+| Revoke a node | Rust | Yes; a server or replica holding the fleet namespace | [`aster enroll revoke`](#aster-enroll-revoke) |
+| Record a Python service's interface | Python | No; service module must be importable | `aster contract gen` |
+| Inspect and call a service | Python | Yes; address and, for an enrolled server, a credential | `aster shell` or `aster call` |
+| Publish or request access through `@aster` | Python | Yes; configured registry service and identity | `aster publish` or `aster access` |
+
+Install the two in separate locations so the one you intend comes first on your
+`PATH`, and check which one runs with `aster --help`.
 
 ## Installation and qualification
 
-The CLI is distributed separately as `aster-cli`; its dependency declaration
+The Python CLI is distributed separately as `aster-cli`; its dependency declaration
 allows a range of `aster-rpc` versions. Installing it does not establish that
 its commands match your SDK. A matching public CLI package and a clean-host
 walkthrough are not qualified by these docs. Check the installed parser before
@@ -28,7 +33,7 @@ using the command examples:
 ```bash
 python -m pip show aster-cli aster-rpc
 aster --help
-aster trust sign --help
+aster call --help
 ```
 
 The package installation command is:
@@ -44,7 +49,149 @@ installs that checkout's CLI; the checkout and its dependencies must be selected
 together. The reference below describes inspected command behavior and does not
 establish the availability of a hosted registry service.
 
-## Commands
+## Rust CLI: keys, trust and enrollment
+
+The Rust CLI is not published as a package. Build it from a checkout of the
+[SDK repository](https://github.com/aster-rpc/aster-rpc) with
+`cargo install --path aster-cli`, or run it in place with
+`cargo run -p aster-cli --`. Check the commands with `aster --help` and
+`aster enroll --help`.
+
+These commands replace the Python CLI's `aster trust`, `aster enroll` and
+`aster authorize`, which are removed. Every command accepts `--json` for
+machine-readable output, `--profile NAME` to act as a profile other than the
+active one, and `--home DIR` (`ASTER_HOME`, default `~/.aster`) for the state
+directory. Files the commands create are never overwritten.
+
+The usual operator flow produces the files a server's [`[trust]` and
+`[enrollment]` configuration](/docs/reference/configuration/#trust-fields)
+points at:
+
+```bash
+aster key root generate
+ROOT=$(aster key root show --json | jq -r .root_pubkey)
+FLEET=$(aster enroll namespace create --out-secret fleet.secret --json | jq -r .namespace)
+SERVER=$(aster key node generate --out server.key --json | jq -r .node_id)
+AGENT=$(aster key node generate --out agent.key --json | jq -r .node_id)
+
+aster enroll node --subject $SERVER --audience mission-control --out server.cred
+echo '{"aster.role":{"type":"string","value":"ops.status,ops.ingest"}}' > agent-roles.json
+aster enroll node --subject $AGENT --audience mission-control \
+  --attributes agent-roles.json --out agent.cred
+```
+
+[Mission Control chapter 5](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+continues from these files to a running server.
+
+### `aster key`
+
+| Command | Description |
+| --- | --- |
+| `aster key root generate` | Generate a root key for the profile, creating the profile if needed. The private key is kept in the OS credential store; the profile records the public key. |
+| `aster key root show` | Show the profile's root public key (`root_pubkey` in `--json` output) and where its private key is kept. |
+| `aster key root import FILE` | Store an existing root key (64 hex, or JSON with `private_key`; `-` reads standard input). |
+| `aster key root export --out FILE` | Write the root private key to a new owner-only file, for offline backup. |
+| `aster key root delete` | Delete the root private key, keeping the public key. |
+| `aster key node generate --out FILE` | Generate a node key file (64 hex) and print its node ID (`node_id` in `--json` output). Configure it as the node's `secret_key_file`. |
+
+A node can also generate its own key, for example with `secret_key_file` on
+first start; only its public node ID needs to reach the root operator. No
+node private key is needed to issue its credential.
+
+### `aster trust`
+
+Pre-rotation lets a compromised or retired root be replaced without
+re-provisioning every node.
+
+| Command | Description |
+| --- | --- |
+| `aster trust init` | Commit the profile to a next root key, generating the root too if it has none. |
+| `aster trust show` | Show the root, the next-root commitment and the rotation count. Copy them to nodes as `[trust] root_pubkey`, `next_root_commitment` and `root_seq`. |
+| `aster trust next export` / `import` / `delete` | Move the committed next root key offline and back. |
+| `aster trust rotate --issue --fleet-namespace NS --out FILE` | Sign a rotation statement with the committed next root and make it this profile's root. `--reason routine\|compromise`; `--delete-previous` removes the old private key. |
+| `aster trust rotate --apply FILE` | Apply a rotation statement to this profile's pinned root. Nodes list applied statements in `[trust] root_rotations`. |
+
+### `aster enroll namespace create`
+
+```bash
+aster enroll namespace create --out-secret fleet.secret
+```
+
+Generates a policy namespace and writes its write secret to a new owner-only
+file. Use the printed namespace ID (`namespace` in `--json` output) as
+`[enrollment] fleet_namespace`. Keep the secret with the root: revocations are
+written with it. `aster enroll namespace bind` binds further membership,
+Exec-grant or observation namespaces to the fleet.
+
+### `aster enroll node`
+
+Issue a credential for an existing node public key. The credential is a chain
+file for the node's `[trust] enrollment_credential`; it works only for that
+node's key.
+
+```bash
+aster enroll node --subject <node id> --audience mission-control \
+  --attributes roles.json --out node.cred
+```
+
+| Argument | Description |
+| --- | --- |
+| `--subject HEX` | The node's public key (64 hex). Required. |
+| `--audience NAME` | The fleet audience; must match `[enrollment] audience`. Required. |
+| `--out FILE` | Credential file to create. Required. |
+| `--attributes FILE` | JSON object of typed attributes, for example `{"aster.role":{"type":"string","value":"ops.status,ops.logs"}}`. The comma-separated `aster.role` value becomes the node's roles. |
+| `--scope S`, `--tag T` | Granted scopes and root-asserted tags; repeatable. Servers can map them to roles with `[enrollment.roles]`. |
+| `--expires-in DURATION`, `--expires-at UNIX` | Lifetime, such as `24h` or `7d`, or an absolute expiry. The default follows the profile's `root_cadence`; no link may exceed 30 days. |
+| `--not-before UNIX` | Earliest use. |
+| `--persistent` | The node expects lasting membership: the root later promotes it to a registration record. Otherwise the credential is ephemeral. |
+| `--allow-short-lifetime` | Allow a lifetime shorter than the profile's root cadence requires. |
+| `--root-key FILE` | Sign with an explicit root secret-key file instead of the profile's keystore. |
+| `--signer FILE --parent FILE` | Sign as a delegated issuer with its key and its chain from the root. |
+
+### `aster enroll delegate`
+
+```bash
+aster enroll delegate --subject <issuer node id> --audience mission-control \
+  --attribute-key aster.role --max-child-lifetime 24h --out issuer.chain
+```
+
+Delegates bounded issuing authority to an online issuer, such as an
+orchestrator or a server. The delegation limits the audiences
+(`--child-audience`), scopes (`--scope`), tags (`--tag`), attribute keys
+(`--attribute-key`) and lifetime (`--max-child-lifetime`) the issuer may use.
+`--may-register` lets it enroll persistent nodes, and `--max-depth` allows
+further delegation. A server with `[enrollment.issuer] delegation_file` set to
+the chain issues and renews credentials while the root stays offline.
+
+### `aster enroll revoke`
+
+```bash
+aster enroll revoke --subject <node id> --fleet-only \
+  --fleet-namespace $FLEET --fleet-secret-file fleet.secret \
+  --audience mission-control --peer <server node id>
+```
+
+Revokes a node as the root and delivers the denial to each `--peer`: a server
+or policy replica holding the fleet namespace. Servers refuse the node's next
+call and close its connections, and the denial survives a server restart in
+its `state_path`. `--fleet-only` is for a node with no registration in a
+membership namespace; otherwise pass `--namespace` and
+`--namespace-secret-file`. `--reason` records an operator note.
+
+Publishing needs the CLI profile to have its own enrolled identity
+(`exec_credential_file` in the profile) and a route to each peer, for example
+`[profiles.<name>.exec_direct_addresses]` in `~/.aster/config.toml`.
+
+### Other `aster enroll` commands
+
+| Command | Description |
+| --- | --- |
+| `aster enroll reauthorize` | Re-admit a revoked node, naming the revoked revision. |
+| `aster enroll issuer` | Revoke or reactivate an online issuer. |
+| `aster enroll review` / `promote` | List observed persistent nodes and promote them to root-authored registrations. |
+| `aster enroll export` / `republish` | Export the root's records before a root rotation and republish them under the new root. |
+
+## Python CLI commands
 
 ### `aster contract gen`
 
@@ -75,84 +222,6 @@ git add .aster/manifest.json && git commit -m "Update contract manifest"
 # Server validates on startup
 python producer.py  # fails if interface changed without updating manifest
 ```
-
-### `aster trust keygen`
-
-Generate cryptographic keys for the Aster trust model.
-
-```bash
-# On the operator's signing machine; also writes root.pub
-aster trust keygen --out-key root.key
-```
-
-The root keypair file contains `private_key` and `public_key` as hex strings.
-The companion public-key file contains the hex-encoded public key. Provision
-the public key independently to nodes; keep the private key on the signing
-machine. See the [trust model](/docs/concepts/trust-model/).
-
-### `aster trust sign`
-
-Sign a consumer policy credential using the operator's root:
-
-```bash
-aster trust sign \
-  --root-key root.key \
-  --type policy \
-  --attributes '{"aster.role":"operator"}' \
-  --out consumer.token
-```
-
-| Argument | Description |
-| --- | --- |
-| `--root-key PATH` | Root keypair JSON file |
-| `--type TYPE` | `producer`, `policy`, or `ott`; defaults to `producer`, so choose explicitly |
-| `--attributes JSON` | Attribute object; method permissions must match the declared requirements |
-| `--endpoint-id HEX` | Bind to an endpoint; required for producer credentials |
-| `--expires ISO8601` | Absolute expiry; omission defaults to 30 days |
-| `--out PATH` | Credential JSON destination |
-
-`ott` creates a one-time token. Enforcing one-time use requires the server's
-replay policy and nonce storage. A signed credential alone does not install
-admission enforcement. Prefer `aster enroll node` when you need an identity
-file pairing an endpoint key with its credential.
-
-### `aster enroll node`
-
-Generate (or reuse) a node keypair, sign an enrollment credential, and write or update the `.aster-identity` file. This is the primary operator workflow for adding nodes to a mesh.
-
-```bash
-# Enroll a producer node
-aster enroll node \
-  --profile prod \
-  --role producer \
-  --name billing-producer
-
-# Enroll a consumer node
-aster enroll node \
-  --profile prod \
-  --role consumer \
-  --name analytics-consumer \
-  --identity .aster-identity
-```
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `--profile NAME` | Profile to use (determines root key). Default: active profile. |
-| `--role ROLE` | Node role: `producer` or `consumer`. |
-| `--name NAME` | Human-readable name for the peer entry. |
-| `--identity PATH` | Path to the `.aster-identity` file. Default: `.aster-identity` in current directory. |
-| `--expires DURATION` | Credential expiry. Default: 30 days. |
-
-The command resolves the signing key from the profile/keyring or a `--root-key` file, generates or reuses the node's secret key, computes the `EndpointId`, signs a credential, and appends a `[[peers]]` entry to the identity file.
-
-`--capabilities` sets the credential's `aster.role` value. Optional
-`--attributes` takes comma-separated `key=value` pairs here; `trust sign` uses
-JSON instead. `--expires` accepts `30d`, `24h`, or an absolute ISO timestamp.
-Protect the output file because it contains the endpoint secret as well as the
-credential. Producer identity entries do not enable Python producer mesh
-admission; that protocol is unavailable in the Python runtime.
 
 ### `aster profile`
 
@@ -200,6 +269,11 @@ Interactive shell for exploring and invoking services on a remote peer.
 ```bash
 aster shell <ADDRESS>
 ```
+
+For an enrolled server, pass the credential chain with `--rcan node.cred` (on
+`aster shell` and `aster call`) and set `ASTER_ROOT_PUBKEY`,
+`ASTER_ENROLLMENT_AUDIENCE`, `ASTER_ENROLLMENT_FLEET_NAMESPACE` and the node
+key the credential names (`ASTER_SECRET_KEY_FILE`).
 
 Provides `cd`, `ls`, `describe`, `./methodName` for navigation and invocation. Tab completion for service names, methods, and arguments.
 
@@ -293,10 +367,9 @@ aster discover task
 
 ### `aster access`
 
-Manage registry access records for published services. This does not establish
-that the target producer implements delegated admission. Python producers do
-not accept `@aster` enrollment tokens; use their direct consumer-credential
-workflow for RPC access.
+Manage registry access records for published services. Access records do not
+admit a peer to a server: an enrolled server admits only credentials from its
+configured root.
 
 ```bash
 aster access grant TaskManager @alice --role reader --aster "$ASTER_SERVICE_ADDR"
@@ -314,7 +387,7 @@ aster mcp <ADDRESS>
 
 ## Profile system
 
-Profiles are stored in `~/.aster/config.toml`:
+Profiles are stored in `~/.aster/config.toml`, shared by both CLIs:
 
 ```toml
 active_profile = "prod"
@@ -328,12 +401,9 @@ root_pubkey = "<hex>"
 created_at = "2025-01-20T14:00:00"
 ```
 
-The corresponding root private keys are stored in the OS keyring under service `aster` and key `root_privkey:<profile-name>`. An explicit root-key file is also supported by signing commands; protect that file if you use it.
-
-## `.aster-identity` file
-
-The `.aster-identity` file is a TOML file containing a node's secret key and enrollment credentials. It is generated by `aster enroll node` and consumed by `AsterServer` and `AsterClient` at startup.
-
-See [Configuration](/docs/reference/configuration) for the file format and how it integrates with `AsterConfig`.
+Root private keys are kept in the OS credential store, never in this file. The
+Rust CLI adds enrollment settings to a profile, such as `next_root_commitment`,
+`root_seq`, `root_cadence` and `exec_credential_file`. An explicit root-key
+file is also supported by signing commands; protect that file if you use it.
 
 See [configuration](/docs/reference/configuration/) and [MCP integration](/docs/guides/mcp-integration/) for related workflows.

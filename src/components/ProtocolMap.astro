@@ -1,6 +1,5 @@
 ---
 import './diagram.css';
-const { producerAdmission = true } = Astro.props;
 const data = [
   ['Blobs', 'Immutable content'],
   ['Documents', 'Signed, replicated entries'],
@@ -8,15 +7,14 @@ const data = [
 ];
 const rpc = [
   ['RPC', 'aster/1'],
-  ['Consumer admission', 'aster.consumer_admission'],
-  ...(producerAdmission ? [['Producer admission', 'aster.producer_admission']] : []),
+  ['Enrollment', 'aster.enrollment/1'],
 ];
 ---
 <figure class="aster-diagram not-content">
   {[false, true].map(mobile => {
     const width = mobile ? 360 : 720;
     const groups = [data, rpc];
-    return <svg class={mobile ? 'mobile' : 'desktop'} viewBox={`0 0 ${width} ${mobile ? 726 : 438}`} role="img" aria-label="One Iroh endpoint routes separate ALPN connections to data protocols or Aster RPC and admission handlers.">
+    return <svg class={mobile ? 'mobile' : 'desktop'} viewBox={`0 0 ${width} ${mobile ? 726 : 438}`} role="img" aria-label="One Iroh endpoint routes separate ALPN connections to data protocols or Aster RPC and enrollment handlers.">
       <title>One identity, separate protocol connections</title>
       <rect class="panel" x="4" y="4" width={width - 8} height={mobile ? 718 : 430} rx="10" />
       <text class="title" x="24" y="34">One Iroh endpoint</text>

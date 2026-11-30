@@ -11,8 +11,8 @@ RPC path without coordinating two terminals.
 The walkthrough was run with Rust 1.96.0 in a fresh Cargo project on Apple
 Silicon macOS. Install the dependencies below together to reproduce it.
 
-This example uses ephemeral identities and permissive admission. Use it with
-test data. [Configure identity and authorization](/docs/concepts/trust-model/)
+This example uses ephemeral identities and an open server (no enrollment
+configured). Use it with test data. [Configure identity and enrollment](/docs/concepts/trust-model/)
 before deploying a service.
 
 ## Create the project
@@ -36,9 +36,9 @@ Replace the `[dependencies]` section in `Cargo.toml` with:
 
 ```toml
 [dependencies]
-aster = { version = "=0.3.893", registry = "aster", features = ["rpc"] }
-fory-core = "=1.7.6"
-fory-derive = "=1.7.6"
+aster = { version = "=0.3.1009", registry = "aster", features = ["rpc"] }
+fory-core = "=1.7.7"
+fory-derive = "=1.7.7"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 

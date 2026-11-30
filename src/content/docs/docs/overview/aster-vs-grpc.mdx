@@ -40,7 +40,7 @@ Aster uses [Apache Fory](https://fory.apache.org/) for XLANG payloads. Additiona
 
 Aster's session-scoped services retain an instance across typed method calls that carry the same connection-scoped session ID. This can simplify stateful interactions, though applications remain responsible for recovery after a session ends.
 
-Aster also includes enrollment and method capability checks. These require an operator-defined trust policy; permissive development settings do not provide deployment authorization. See [session-scoped services](/docs/concepts/session-scoped-services/) and the [trust model](/docs/concepts/trust-model/).
+Aster also includes enrollment and method capability checks. These require an operator-issued root and credentials; an open development server provides no deployment authorization. See [session-scoped services](/docs/concepts/session-scoped-services/) and the [trust model](/docs/concepts/trust-model/).
 
 ## Choosing a framework
 

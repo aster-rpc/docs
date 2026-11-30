@@ -1,73 +1,109 @@
 ---
 title: Trust model
-description: Separate authenticated transport, admission policy, and method authorization.
+description: Separate authenticated transport, enrollment, and method authorization.
 slug: docs/concepts/trust-model
 ---
 
 Aster separates peer identity from application permission. [Iroh](https://iroh.computer/)
-authenticates the endpoint key on a QUIC connection. Your admission policy decides
+authenticates the endpoint key on a QUIC connection. **Enrollment** decides
 whether that peer may connect, and method requirements decide which operations
 an admitted caller may invoke.
 
-These protections depend on configuration. A service started with permissive
-admission is reachable without deployment enrollment. Rust and the higher-level
-bindings do not provide identical enrollment workflows.
+These protections depend on configuration. A server with no enrollment
+configured is open: any peer that can reach it may connect and call methods
+that have no requirement. There is no "allow all" switch; a node is open exactly
+when enrollment is not configured.
 
 ## Authorization stages
 
 | Stage | Decision | Implementation boundary |
 | --- | --- | --- |
-| Gate 0: connection admission | May this peer connect on this protocol? | Endpoint hooks and the application's admission policy |
-| Gate 1: credential admission | Does this credential establish deployment membership? | High-level enrollment workflow or application verification |
+| Gate 0: connection admission | May this peer connect on this protocol? | Enrollment, installed by `AsterServer` from configuration; a custom gate only on a server without enrollment |
+| Gate 1: credential admission | Does this credential establish fleet membership? | Enrollment verifies the peer's credential chain against the configured root |
 | Gate 2: service policy | May this caller start or use this service/session? | Service authorization and application interceptors |
-| Gate 3: method capabilities | Do the caller's verified attributes satisfy this method? | Shared Rust dispatcher checks declared requirements |
+| Gate 3: method capabilities | Do the caller's verified attributes satisfy this method? | Shared Rust dispatcher checks declared requirements against the roles in the caller's credential |
 
 These are separate checks. Authenticating a key does not grant a role, and
 opening a session does not remove a method's capability requirement.
 
 ## Trace an allowed and a denied call
 
-Suppose a worker may report status and an operator may cancel jobs. The
-application independently configures the deployment root, verifies enrollment
-material, and attaches verified attributes to the authenticated caller.
-`cancel_job` requires the operator role.
+Suppose a worker may report status and an operator may cancel jobs. The root
+operator issues each node a credential whose `aster.role` claim lists its
+roles. `cancel_job` requires the operator role.
 
 | Request | Decision | Result |
 | --- | --- | --- |
-| Enrolled operator with verified `aster.role=operator` calls `cancel_job` | Admission and method requirement succeed | Dispatcher invokes the handler |
-| Enrolled worker with verified `aster.role=worker` calls `cancel_job` | Method requirement fails | Dispatcher rejects the call before the handler |
-| Caller supplies `aster.role=operator` in unverified metadata | Metadata establishes no authority | Policy must not promote it into verified attributes |
-| Peer presents a credential signed by an untrusted root | Enrollment verification fails | Protected admission rejects it |
+| Enrolled operator with `aster.role=operator` in its credential calls `cancel_job` | Enrollment and method requirement succeed | Dispatcher invokes the handler |
+| Enrolled worker with `aster.role=worker` calls `cancel_job` | Method requirement fails | Dispatcher rejects the call with `PERMISSION_DENIED` before the handler |
+| Caller supplies `aster.role=operator` in call metadata | Metadata establishes no authority | Roles come only from the verified credential |
+| Peer presents a credential from an untrusted root, or none | Enrollment fails | The connection is refused |
+| The root revokes the operator | The next call is evaluated without its roles | The call is refused and the operator's connections close |
 
 A denied-call test should also confirm that the handler did not mutate state.
 Use separate test peers and repeat the test over each enabled transport.
+
+## Enrollment
+
+Enrollment is built into the high-level `AsterServer` and `AsterClient` of
+every language and is driven entirely by configuration. The operator flow has
+three steps:
+
+1. The root operator uses the [Rust `aster` CLI](/docs/reference/cli/#rust-cli-keys-trust-and-enrollment)
+   to create the root key, the fleet namespace, a key for each node, and a
+   credential for each node (`aster enroll node`). Roles go in the credential's
+   `aster.role` claim.
+2. Each node's `aster.toml` (`[trust]` and `[enrollment]`) or `ASTER_*`
+   environment variables point at the root, the fleet namespace, the audience,
+   and that node's key and credential files.
+3. The server starts. Nothing in the application reads a credential.
+
+With enrollment configured:
+
+- Only nodes holding a valid credential from the configured root, for the
+  configured audience, can connect. The client and server verify each other
+  over a reciprocal handshake on the `aster.enrollment/1` protocol before the
+  first RPC connection.
+- Each peer's verified claims become its roles, evaluated on every call, so a
+  method's `requires` works with no application code. See
+  [roles from claims](/docs/reference/configuration/#roles-from-claims).
+- A root revocation applies from the peer's next call, and the server closes
+  every connection it admitted for that peer.
+- Credentials are short-lived. A server configured as an online issuer
+  renews credentials it signed, and clients renew from it automatically.
+- Any missing or malformed setting stops `start()` or `connect()` with an error
+  naming the setting. A misconfigured node never starts open.
+
+[Mission Control chapter 5](/docs/quickstart/mission-control/#chapter-5-authentication-and-capabilities)
+walks through the flow in each language, and the
+[configuration reference](/docs/reference/configuration/#enrollment-fields)
+lists every setting.
 
 ## Select the policy integration
 
 | Surface | Application responsibility | Reference |
 | --- | --- | --- |
-| Python high-level server/client | Configure a trusted root and consumer credentials; disable permissive admission | [Python server](/docs/bindings/python/server/) |
-| TypeScript high-level server/client | Provision identity and consumer credentials; keep protected admission enabled | [TypeScript server](/docs/bindings/typescript/server/) |
-| JVM high-level server/client | Configure root and credentials; choose consumer admission or an explicitly supported direct-RPC path | [JVM server](/docs/bindings/java/server/) |
-| Rust | Run connection hooks and supply verified peer attributes explicitly | [Rust server](/docs/bindings/rust/server/) |
-| Go, .NET | Wire the binding's gate and verified policy context; follow its ownership rules | [Language guides](/docs/bindings/) |
+| `AsterServer` / `AsterClient` (Rust, Python, TypeScript, Java, Kotlin, .NET) and Go `StartServer` / `StartClient` | Provision the root, fleet namespace and node credentials; configure `[trust]` and `[enrollment]`; declare `requires` on methods | [Configuration](/docs/reference/configuration/#trust-fields), [language guides](/docs/bindings/) |
+| Low-level nodes and custom gates | Wire connection hooks and supply verified peer attributes explicitly, only on a server without enrollment | [Rust server](/docs/bindings/rust/server/) |
 | HTTP / WebTransport | Authenticate a principal independently of Iroh endpoint identity | [HTTP serving](/docs/guides/http/) |
 
 The references describe API integration. A complete protected deployment also
-needs independent root provisioning, credential expiry/replay policy, health
-checks, and negative tests; see [operations](/docs/guides/operations/).
+needs independent root provisioning, credential lifetimes sized to the root's
+schedule, durable enrollment state, health checks, and negative tests; see
+[operations](/docs/guides/operations/).
 
-## Configure Rust admission explicitly
+## Wire admission yourself
 
-Rust exposes connection admission and the shared method capability checks.
-The high-level Python enrollment and session-authorization workflows are not
-automatically installed by the Rust server builder. Rust applications must wire
-their own verified admission/attribute policy.
+The low-level node APIs and custom Gate-0 policies remain for applications that
+do not use `AsterServer`. A server cannot combine a custom gate with
+enrollment; enrollment owns Gate 0.
 
-Enable hooks in configuration and keep the admission loop running. The default
-hook failure mode is fail-open: a missing answer or stalled loop can lead to
-acceptance after the timeout. Use `HookFailureMode::FailClosed` when failure to
-verify must reject a peer. Account for outbound hooks as well as inbound ones.
+When wiring hooks yourself, enable hooks in configuration and keep the
+admission loop running. The default hook failure mode is fail-open: a missing
+answer or stalled loop can lead to acceptance after the timeout. Use
+`HookFailureMode::FailClosed` when failure to verify must reject a peer.
+Account for outbound hooks as well as inbound ones. `AsterServer` sets
+fail-closed hooks itself when enrollment is configured.
 
 Use the independent deployment root when verifying ownership or enrollment
 material. Do not trust a root merely because it arrived inside the credential
@@ -76,36 +112,65 @@ being checked. Bind the verified identity to the connection's actual peer.
 ## Apply method requirements
 
 The shared dispatcher checks declared capability requirements before invoking
-the handler. The caller's attributes come from the verified policy context.
-In Rust, `AttributeStore` holds peer attributes for authenticated Iroh calls;
-only populate it from trusted application logic.
+the handler. With enrollment, the caller's roles are read from its live
+enrollment session on each call. In Rust, `AttributeStore` also holds peer
+attributes set by application logic; enrollment-derived attributes win on a
+key clash.
 
 | Requirement | Meaning |
 | --- | --- |
-| `ROLE` | Match the caller's `aster.role` value |
+| `ROLE` | Match one of the caller's `aster.role` values |
 | `ANY_OF` | Require at least one listed capability |
 | `ALL_OF` | Require every listed capability |
 
 A method with no requirement does not become restricted simply because another
-method on the service has one. Review every public operation and the baseline
-services. Descriptive roles in [NodeInfo](/docs/guides/baseline-services/) do not
-populate caller authorization attributes.
+method on the service has one. On an enrolled server such a method is open to
+every enrolled node. Review every public operation and the baseline services.
+Descriptive roles in [NodeInfo](/docs/guides/baseline-services/) do not populate
+caller authorization attributes.
 
-## Enrollment and keys
+## Credentials and keys
 
-High-level enrollment credentials can bind a producer endpoint to a root-signed
-identity and attributes. Consumer workflows have their own credential and policy
-forms. Use the workflow supported by your installed binding, verify expiry and
-identity constraints, and enforce the intended replay policy for one-time tokens.
+A credential is a delegation chain signed by the root, or by an online issuer
+the root delegated to, naming one node's public key. It carries an audience,
+an expiry, and optional scopes, tags and attributes such as `aster.role`. A
+credential works only for the node key it names, so run each node with the key
+file it was issued for.
 
-Keep the private deployment root offline except for authorized signing or recovery.
-Nodes need the configured public root, their own endpoint secret, and the
-credentials required by their role. Aster does not keep an operator's root
-private key offline on their behalf.
+Keep the private deployment root offline except for issuing, revoking or
+recovery. Nodes need the configured public root, their own key, and their
+credential. Aster does not keep an operator's root private key offline on their
+behalf. Preserve a node's key file when its identity must survive restart, and
+preserve the enrollment `state_path` on servers so known revocations survive
+restart.
 
-An endpoint ticket supplies addressing information and may carry credential
-material depending on its type. Review what you publish. Preserve a node's
-secret key when its identity must survive restart.
+An endpoint ticket supplies addressing information only. Review what you
+publish.
+
+## Migrate from consumer admission
+
+The earlier consumer admission is retired with no compatibility path: the
+`aster.consumer_admission` protocol, the consumer credential JSON and
+`.aster-identity` peer credentials, the cloud instance-identity token, and the
+Python CLI commands `aster trust`, `aster enroll` and `aster authorize`.
+
+| Before | Now |
+| --- | --- |
+| `[trust] root_pubkey` / `root_pubkey_file` | Unchanged: the root Enrollment trusts |
+| `[trust] enrollment_credential` / `ASTER_ENROLLMENT_CREDENTIAL` | Same name, now the path of an enrollment chain from `aster enroll node --out`; setting it enables enrollment |
+| `allow_all_consumers`, `allow_all_producers`, `ASTER_ALLOW_ALL_*` | Removed. A node is open exactly when enrollment is not configured |
+| `enrollment_credential_iid`, `ASTER_ENROLLMENT_CREDENTIAL_IID` | Removed |
+| Python `aster trust keygen`, `aster enroll node --role …` | Rust CLI: `aster key root generate`, `aster key node generate`, `aster enroll node` |
+
+To migrate, create the root and fleet namespace with the Rust CLI, issue each
+node a credential for its key, add the `[enrollment]` audience, fleet namespace
+and state path to each node's configuration, and remove the retired settings.
+Keep `requires` on your methods. Each binding's changelog lists its removed
+APIs:
+[Python](https://github.com/aster-rpc/aster-rpc/blob/main/bindings/python/CHANGELOG.md),
+[TypeScript](https://github.com/aster-rpc/aster-rpc/blob/main/bindings/typescript/packages/aster/CHANGELOG.md),
+[Java and Kotlin](https://github.com/aster-rpc/aster-rpc/blob/main/bindings/java/CHANGELOG.md), and
+[.NET](https://github.com/aster-rpc/aster-rpc/blob/main/bindings/dotnet/CHANGELOG.md).
 
 ## Authenticate HTTP separately
 
@@ -114,6 +179,11 @@ An application authenticator must verify HTTP or call credentials and return
 an authorized principal and attributes. An incoming peer string or metadata
 field is not proof of identity. Method capability checks still apply after
 authentication. See [HTTP serving](/docs/guides/http/).
+
+Enrollment does not extend to HTTP. An HTTP transport on the same dispatcher
+has no enrollment identity: its callers never get enrollment roles, and methods
+without `requires` stay open to them. Serve enrollment-gated services over
+Iroh only, as the Mission Control auth examples do.
 
 In-process calls have a different boundary again: there is no remote QUIC
 handshake to evaluate. Do not use an in-process success as evidence that
@@ -125,7 +195,11 @@ context explicitly.
 There is no universal revocation operation covering every protocol and every
 secret already disclosed. Apply revocation at the relevant enforcement point:
 
-- Remove or deny admission and authorization in the policy enforcing access.
+- Revoke a node as the root with
+  [`aster enroll revoke`](/docs/reference/cli/#aster-enroll-revoke). Servers
+  holding the fleet namespace refuse the node's next call and close its
+  connections; issuers stop renewing its credential.
+- Remove or deny authorization in the policy enforcing access.
 - Advance the fence at a lease serializer to reject stale protected writes.
 - Publish an explicit revoked grant record for cooperating recipients.
 - Rotate a leaked namespace secret and re-grant it to remaining members.
@@ -137,9 +211,10 @@ capability. See [sealed grants](/docs/guides/sealed-grants/) and
 
 ## Check the deployed policy
 
-Test denied connections, missing and expired credentials, wrong roles, and
-stalled policy callbacks. Repeat relevant tests over every enabled transport.
-Use non-sensitive test data while checking permissive development examples.
+Test denied connections, missing and expired credentials, wrong roles,
+revocation, and a server restart after a revocation. Repeat relevant tests over
+every enabled transport. Use non-sensitive test data while checking open
+development examples.
 
 Continue with [operations](/docs/guides/operations/),
 [configuration](/docs/reference/configuration/), or
