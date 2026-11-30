@@ -33,7 +33,6 @@ The preview uses the Aster
     <packageSource key="aster">
       <package pattern="Aster" />
       <package pattern="Aster.*" />
-      <package pattern="Apache.Fory" />
     </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />
@@ -45,12 +44,13 @@ The preview uses the Aster
 Add the pinned SDK:
 
 ```sh
-dotnet add package Aster --version 0.3.1009
+dotnet add package Aster --version 0.3.2424
 ```
 
-The runtime requires the patched `Apache.Fory` dependency `1.7.6-aster.1`
-from this feed. The source mapping keeps it on that feed while allowing
-ordinary dependencies from NuGet.org. Keep the native library bundled with,
+The package depends on upstream `Apache.Fory` `1.7.8`, pinned exactly, from
+nuget.org; there is no Aster fork. The source mapping keeps the `Aster` packages
+on the Aster feed and sends everything else, including `Apache.Fory`, to
+nuget.org, so nuget.org must stay enabled. Keep the native library bundled with,
 or supplied for, your selected SDK release and target architecture.
 
 ## Resource ownership

@@ -51,11 +51,34 @@ establish the availability of a hosted registry service.
 
 ## Rust CLI: keys, trust and enrollment
 
-The Rust CLI is not published as a package. Build it from a checkout of the
-[SDK repository](https://github.com/aster-rpc/aster-rpc) with
-`cargo install --path aster-cli`, or run it in place with
-`cargo run -p aster-cli --`. Check the commands with `aster --help` and
-`aster enroll --help`.
+The Rust CLI is published with each release as the generic package
+`aster-cli/<version>` in [Forgejo packages](https://forge.emrul.dev/Aster/-/packages),
+alongside the other Aster downloads. It has one archive per platform and a
+`CLI-SHA256SUMS` file: `aster-cli-<version>-linux-x64.tar.gz`,
+`aster-cli-<version>-linux-arm64.tar.gz`, `aster-cli-<version>-osx-arm64.zip` and
+`aster-cli-<version>-win-x64.zip`. Each archive holds the `aster` executable, the
+license and the third-party notices. Download your platform's archive and the
+sums file, check the hash, and put `aster` on your `PATH`:
+
+```bash
+VERSION=0.3.2424
+ARCHIVE=aster-cli-$VERSION-osx-arm64.zip
+BASE=https://forge.emrul.dev/api/packages/Aster/generic/aster-cli/$VERSION
+curl -fLO $BASE/$ARCHIVE
+curl -fLO $BASE/CLI-SHA256SUMS
+awk -v f=$ARCHIVE '$2 == f' CLI-SHA256SUMS | shasum -a 256 -c -
+unzip $ARCHIVE -d aster-cli
+```
+
+Use `tar -xzf` for the Linux archives. Use the CLI release that matches your SDK
+version. To build it yourself, run `cargo install --path aster-cli` from a checkout
+of the [SDK repository](https://github.com/aster-rpc/aster-rpc). Check the commands
+with `aster --help` and `aster enroll --help`.
+
+The Rust CLI does not yet have `aster call`, `aster shell` or `aster mcp <address>`.
+Its `aster mcp` takes no address: it serves the CLI's own profile, key and contract
+tools to an AI agent over stdio. To call a service or open a shell, use the Python
+CLI below.
 
 These commands replace the Python CLI's `aster trust`, `aster enroll` and
 `aster authorize`, which are removed. Every command accepts `--json` for
@@ -181,6 +204,64 @@ membership namespace; otherwise pass `--namespace` and
 Publishing needs the CLI profile to have its own enrolled identity
 (`exec_credential_file` in the profile) and a route to each peer, for example
 `[profiles.<name>.exec_direct_addresses]` in `~/.aster/config.toml`.
+
+### `aster enroll service`
+
+```bash
+aster enroll service link --service <service root key> --account <account> \
+  --service-audience <audience> --role <external.role> \
+  --fleet-namespace $FLEET --fleet-secret-file fleet.secret \
+  --audience mission-control --peer <server node id>
+aster enroll service revoke --service <service root key> --revision <n> \
+  --fleet-namespace $FLEET --fleet-secret-file fleet.secret \
+  --audience mission-control --peer <server node id>
+```
+
+Links a hosted service to the fleet as the root, or revokes the link (the
+service's sessions end). `link` takes the service root's public key (`--service`),
+the owner's account at the service (`--account`) and the audience the service
+nodes' credentials name (`--service-audience`). It also takes repeatable
+`--role` (an `external.*` role the service's nodes get), `--policy-class`,
+`--namespace`, `--author` and `--endpoint` options, and a `--revision` that must
+exceed the published one. Both subcommands take the same fleet options as
+`aster enroll revoke`.
+
+### `aster enroll identity-publisher`
+
+```bash
+aster enroll identity-publisher --seal-to <publisher node key> \
+  --fleet-namespace $FLEET --fleet-secret-file fleet.secret \
+  --audience mission-control --peer <server node id>
+```
+
+Seals the fleet namespace's write capability to an issuer-key publisher's node
+key, or withdraws it with `--unseal <key>`; both options repeat. The publisher's
+credential must also grant `aster.identity-publisher`. The command delivers the
+result to every policy replica named by `--peer`.
+
+### `aster enroll register`
+
+```bash
+aster enroll register --subject <node id> --scope <scope> --tag <tag> \
+  --fleet-namespace $FLEET --fleet-secret-file fleet.secret \
+  --audience mission-control --peer <server node id>
+```
+
+Registers a node for the first time as the root, with the claims it is admitted
+under: repeatable `--scope` and `--tag`, and `--attributes FILE` with a JSON
+object of typed attributes. `--fleet-only` is for a subject with no record in a
+membership namespace. `--confirm-within` (for example `30s`, default 60s) sets how
+long to wait for each replica to serve the record; a shorter wait that ends
+unconfirmed keeps the record's bytes for the next run.
+
+### `aster completions`
+
+```bash
+aster completions zsh > ~/.zfunc/_aster
+```
+
+Prints a shell completion script for the given shell (`bash`, `zsh`, `fish`,
+`elvish` or `powershell`).
 
 ### Other `aster enroll` commands
 

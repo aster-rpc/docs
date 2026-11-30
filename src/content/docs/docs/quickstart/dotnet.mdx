@@ -44,8 +44,8 @@ The managed package needs its native runtime beside the application. On
 Apple Silicon macOS, run inside `hello-dotnet`:
 
 ```sh
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/libaster_transport_ffi-osx-arm64.tar.gz
-curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.1009/FFI-SHA256SUMS
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.2424/libaster_transport_ffi-osx-arm64.tar.gz
+curl -fLO https://forge.emrul.dev/api/packages/Aster/generic/aster-ffi/0.3.2424/FFI-SHA256SUMS
 awk '$2 == "libaster_transport_ffi-osx-arm64.tar.gz"' FFI-SHA256SUMS | shasum -a 256 -c -
 tar -xzf libaster_transport_ffi-osx-arm64.tar.gz
 ```

@@ -63,10 +63,10 @@ separately loaded native library, use the matching release and target
 architecture. An ABI compatibility check does not make a newer wrapper work
 with missing native functions.
 
-The .NET binding requires the patched `Apache.Fory` package
-`1.7.6-aster.1` from Aster's NuGet feed. Rust uses unmodified `fory-core` and
-`fory-derive` `1.7.7` from crates.io. Do not substitute one dependency policy
-for the other.
+Both bindings use upstream Fory `1.7.8` with no Aster fork: the .NET package
+depends on `Apache.Fory` `1.7.8` from nuget.org, and Rust uses `fory-core` and
+`fory-derive` `1.7.8` from crates.io. Each is pinned exactly; keep the pins and
+do not substitute another Fory version.
 
 ## JVM code generation and session cleanup
 

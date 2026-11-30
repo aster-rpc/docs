@@ -62,7 +62,10 @@ thread. It does not flush, does not close the `Node` (a clone from `node()` stay
 usable) and does not remove discovery entries at once. Cancelling the future of
 `run`, `shutdown` or `drain` stops the server the same way. There is no detach:
 a supervisor keeps the `AsterServer`, or the task running `run()`, and stops it
-explicitly. Dropping a low-level `ServerHandle` still detaches.
+explicitly. When the runtime itself is torn down, no trailer can be sent, so a
+peer's in-flight call waits for the connection's idle timeout (30 s unless
+`transport_max_idle_timeout_ms` is set) and sees a transport error, not an RPC
+status; stop the server explicitly before the runtime goes. Dropping a low-level `ServerHandle` still detaches.
 
 ## Configuration and identity
 
