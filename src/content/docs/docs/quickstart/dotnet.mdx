@@ -24,7 +24,7 @@ A .NET 10-only runtime installation does not run this target by default.
 Download and extract [hello-dotnet.zip](/examples/hello-dotnet.zip), then enter
 its `hello-dotnet` directory. It contains the complete `Program.cs`, project
 file, and `NuGet.Config`. The [package guide](/docs/bindings/dotnet/) explains
-the Aster feed and patched Fory dependency.
+the Aster feed and upstream Fory dependency.
 
 The project has three files:
 
@@ -44,8 +44,8 @@ The managed package needs its native runtime beside the application. On
 Apple Silicon macOS, run inside `hello-dotnet`:
 
 ```sh
-curl -fLO https://downloads.getaster.now/aster-ffi/0.3.2424/libaster_transport_ffi-osx-arm64.tar.gz
-curl -fLO https://downloads.getaster.now/aster-ffi/0.3.2424/FFI-SHA256SUMS
+curl -fLO https://downloads.getaster.now/aster-ffi/0.3.2575/libaster_transport_ffi-osx-arm64.tar.gz
+curl -fLO https://downloads.getaster.now/aster-ffi/0.3.2575/FFI-SHA256SUMS
 awk '$2 == "libaster_transport_ffi-osx-arm64.tar.gz"' FFI-SHA256SUMS | shasum -a 256 -c -
 tar -xzf libaster_transport_ffi-osx-arm64.tar.gz
 ```
@@ -135,7 +135,7 @@ and the [Mission Control auth chapter](/docs/quickstart/mission-control/#chapter
 - A native-library loading failure usually means the library was not copied
   into output, has the wrong architecture, or depends on a missing system library.
 - An ABI mismatch means the managed and native releases are not compatible.
-- A Fory restore failure requires the Aster source mapping for `Apache.Fory`.
+- If `Apache.Fory` fails to restore, check that nuget.org is enabled and the package is mapped to it.
 - A refusal from an enrolled server means this client has no valid credential
   for its root and audience, or has been revoked; an address ticket alone does
   not grant access.

@@ -29,18 +29,10 @@ and run steps before adapting the references.
 
 ## Install
 
-The TypeScript preview is distributed through [Forgejo packages](https://forge.emrul.dev/Aster/-/packages). Configure the Aster scope before installing it.
-
-Add this scope mapping to your project's `.npmrc`:
-
-```ini
-@aster-rpc:registry=https://forge.emrul.dev/api/packages/Aster/npm/
-```
-
-Then install the pinned preview and TypeScript compiler:
+Install [@aster-rpc/aster](https://www.npmjs.com/package/@aster-rpc/aster) and the TypeScript compiler from npm in your project directory. If you used a previous preview, remove the old `@aster-rpc:registry` entry from your `.npmrc` first.
 
 ```bash
-npm install @aster-rpc/aster@0.3.2424
+npm install @aster-rpc/aster@0.3.2575
 npm install --save-dev typescript@^5 @types/node
 ```
 

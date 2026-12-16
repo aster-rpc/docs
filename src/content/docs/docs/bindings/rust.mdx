@@ -4,37 +4,13 @@ description: Install the Rust facade, choose Cargo features, and use Aster's nat
 slug: docs/bindings/rust
 ---
 
-Rust is Aster's native SDK. The `aster` crate provides nodes, typed RPC, data
-protocols, leases, topology, and optional replicated coordination. Language
-bindings call this same Rust implementation.
-
-Start with [your first Rust service](/docs/quickstart/rust/) for a complete
-program. This page explains dependency and feature choices for an application.
+Use [aster-rpc](https://crates.io/crates/aster-rpc) to define a typed service in Rust or call one from another computer. The crate provides the Rust API and uses a prebuilt shared library for the engine.
 
 ## Install the preview
 
-Use Rust 1.96.0, the toolchain used by the SDK, and the public Aster Cargo
-registry. Reading packages requires no token. Add `.cargo/config.toml`:
+Follow [your first Rust service](/docs/quickstart/rust/) for the dependencies, build script and a complete client and server. Cargo downloads the crates from crates.io. `aster-sys` downloads the library for your platform and verifies its checksum.
 
-```toml
-[registries.aster]
-index = "sparse+https://forge.emrul.dev/api/packages/Aster/cargo/"
-```
-
-Add these dependencies when defining RPC payloads:
-
-```toml
-[dependencies]
-aster = { version = "=0.3.2424", registry = "aster", features = ["rpc"] }
-fory-core = "=1.7.8"
-fory-derive = "=1.7.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-```
-
-[Apache Fory](https://fory.apache.org/) derive macros resolve `::fory_core`, so
-both Fory crates must be direct dependencies when deriving payload types.
-Commit your application's `Cargo.lock`. Keep directly listed Aster crates on
-the same release and upgrade deliberately; this is a public preview.
+The package is called `aster-rpc`. Naming it `aster` in Cargo.toml lets the service and payload macros find it. Add both `fory-core` and `fory-derive` directly when deriving payload types. Commit your application’s Cargo.lock.
 
 ## Application workflow
 
@@ -44,29 +20,7 @@ node connection. The [server reference](/docs/bindings/rust/server/) explains
 owned versus existing-node integration; the [client reference](/docs/bindings/rust/client/)
 explains connection reuse and stream owners.
 
-Start with unary RPC for a command and result. Enable data or coordination
-features only when the application needs content transfer, replicated state,
-or serialized decisions; each adds its own permissions and resource lifetime.
-
-## Choose features
-
-| Feature | Default | Purpose |
-| --- | --- | --- |
-| `blobs`, `docs`, `gossip` | Yes | Content storage, replicated documents, and gossip |
-| `rpc` | No | Service macros, dispatch, clients, and Fory payloads |
-| `enrollment` | No | Enrollment for `AsterServer` and `AsterClient` from `[trust]` and `[enrollment]` configuration; use with `rpc` and `docs` |
-| `hooks` | No | Admission API; also enable hooks in node configuration |
-| `discovery` | No | Local discovery API |
-| `otel` | No | Shared OpenTelemetry integration |
-| `health` | No | Health and Prometheus listener; enables `otel` |
-| `coordination-client` | No | Durable coordination clients and wire contracts |
-| `coordination` | No | Host a coordination voter or learner |
-| `expose` | No | Relay an existing HTTP service over Aster |
-| `expose-edge` | No | Public reverse-proxy edge; enables `expose` |
-
-HTTPS and WebTransport RPC use the separate `aster-transport-salvo` crate.
-See [HTTP serving](/docs/guides/http/). Binding-support and test-only features
-are internal implementation surfaces.
+Start with unary RPC for a command and result. The [published crate](https://crates.io/crates/aster-rpc) includes typed RPC by default. Use `cargo doc --open` in your project to see which APIs your dependencies provide.
 
 ## Define wire types
 
@@ -117,28 +71,14 @@ populate the server's `AttributeStore` from verified admission logic. Methods
 without a requirement remain callable by admitted peers; see the
 [trust model](/docs/concepts/trust-model/).
 
-## Access the native stack
+## Deploy the shared library
 
-`aster::native` reexports Aster's exact [Iroh](https://iroh.computer/) and Fory
-dependencies. `node.native_endpoint()`, `node.blobs().native_store()`,
-`node.docs().native_docs()`, and `node.gossip().native_gossip()` return handles
-to the live objects owned by the node.
-
-The node owns shutdown and protocol routing. Do not close these native handles,
-replace the endpoint's ALPN set, or run a competing accept loop. Tag raw blob
-writes that must remain resident; they share the node's garbage collector.
-
-If a macro or extra feature requires a direct Iroh or Salvo dependency, use
-the exact version from the Aster registry. A same-named crates.io or Git
-dependency has a different Cargo identity and its types may not interoperate.
-The direct Salvo macro dependency is `=1.0.3` from `aster`.
-Ordinary consumers do not need workspace patch blocks or fork manifests.
+Ship the library beside your executable. Use the same library as your build, or check the matching target archive against the release checksums. For an offline build set `ASTER_LIBRARY_DIR` to the directory containing your copy. The [aster-sys guide](https://crates.io/crates/aster-sys) lists supported platforms and describes library loading.
 
 ## Next steps
 
 - [First service](/docs/quickstart/rust/)
 - [Rust server](/docs/bindings/rust/server/)
 - [Rust client](/docs/bindings/rust/client/)
-
 - [Language and release compatibility](/docs/reference/compatibility/)
 - [Operating a node](/docs/guides/operations/)

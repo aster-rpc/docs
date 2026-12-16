@@ -5,6 +5,7 @@ and its static assets. External URLs are reported separately with --external.
 """
 
 import argparse
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
@@ -46,6 +47,17 @@ def main():
         raise SystemExit("No built docs found. Run npm run build first.")
     parsed = {path: Page(path) for path in files}
     errors = set()
+    # Install commands, prompt text and example projects can contain hostnames outside links.
+    for asset in root.rglob("*"):
+        if not asset.is_file():
+            continue
+        if asset.suffix == ".zip":
+            with zipfile.ZipFile(asset) as archive:
+                for name in archive.namelist():
+                    if b"emrul.dev" in archive.read(name).lower():
+                        errors.add(f"{asset.name}/{name}: private infrastructure hostname")
+        elif b"emrul.dev" in asset.read_bytes().lower():
+            errors.add(f"{asset.relative_to(root)}: private infrastructure hostname")
     external = set()
     checked = 0
     for path in files:

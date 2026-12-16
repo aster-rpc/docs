@@ -17,21 +17,14 @@ test the calls, admission policy, and cleanup your application needs.
 
 | Language | Delivery | Start here |
 | --- | --- | --- |
-| Rust | Source crates in the public Aster Cargo registry | [Rust](/docs/bindings/rust/) |
-| Python | Platform wheels in Forgejo packages | [Python](/docs/bindings/python/) |
-| TypeScript | Scoped packages in the Forgejo npm registry | [TypeScript](/docs/bindings/typescript/) |
-| Go | Binding exercised from source; public module delivery is not yet qualified | [Go](/docs/bindings/go/) |
-| Java | Forgejo Maven packages; JDK 25 runtime | [Java and Kotlin](/docs/bindings/java/) |
-| .NET | Forgejo NuGet packages; .NET 9 runtime | [.NET](/docs/bindings/dotnet/) |
+| Rust | [aster-rpc on crates.io](https://crates.io/crates/aster-rpc) with a prebuilt library | [Rust](/docs/quickstart/rust/) |
+| Python | [aster-rpc on PyPI](https://pypi.org/project/aster-rpc/) | [Python](/docs/bindings/python/) |
+| TypeScript | [@aster-rpc/aster on npm](https://www.npmjs.com/package/@aster-rpc/aster) | [TypeScript](/docs/bindings/typescript/) |
+| Go | Build the binding from source and link the shared library | [Go](/docs/bindings/go/) |
+| Java | Aster Maven repository, JDK 25 | [Java and Kotlin](/docs/bindings/java/) |
+| .NET | Aster NuGet feed, .NET 9 | [.NET](/docs/bindings/dotnet/) |
 
-Kotlin uses the JVM runtime and KSP code generation. It is not a separately
-qualified language in the six-language RPC matrix. The C ABI is the native
-integration boundary for Go, Java, and .NET; it is not an additional typed SDK.
-
-Use the [public package catalog](https://forge.emrul.dev/Aster/-/packages)
-for artifacts. Python and TypeScript packages are delivered
-through Forgejo. Do not assume a package of the same name on PyPI or npmjs.org
-has the same version or native library.
+For Java and .NET, the example projects include the package source configuration. You can check downloaded files against the [package checksums](https://packages.getaster.now/SHA256SUMS).
 
 ## What is shared
 

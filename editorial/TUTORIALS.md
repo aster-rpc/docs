@@ -66,3 +66,10 @@ simulates commands. Added an executed four-pattern/two-session Python download.
 Independent reviewer checked archive parity, credentials absence and Python
 minimum requirement. All findings fixed; broad CLI/enrollment qualification
 remains deferred. See ROLLOUT.md for exact execution and validation evidence.
+
+
+## 16 December 2026 · Package verification
+
+SDK 0.3.2575, engine revision 619491eb1559453c829888ff1e517022b730ce17, aster-sys 9.38.2575. Apple Silicon macOS. Tested the Rust quickstart with an empty Cargo home, the PyPI in-process example, npm generated TypeScript producer and consumer, Maven and NuGet downloadable projects and Go local module with the matching binding and header. Each printed the expected greeting. No other host platform, full Mission Control run or standalone CLI installation qualified by these checks.
+
+Independent review identified mismatched Go headers, a failed hosted Rust API build and native-only Cargo options. Updated the Go archive and tested it, linked to the crate and local rustdoc, and distinguished native-only integrations. The rendered-site check now scans downloadable examples as well as pages. Run npm run check:install for clean Python, TypeScript and Rust checks.

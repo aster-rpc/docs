@@ -20,15 +20,13 @@ and consumer files.
 
 ## Installation
 
-The Python preview is distributed through [Forgejo packages](https://forge.emrul.dev/Aster/-/packages), rather than PyPI. Choose the wheel for your platform from the [Python artifact list](https://forge.emrul.dev/api/v1/packages/Aster/generic/aster-python/0.3.2424/files): Apple Silicon macOS, Linux x86-64 or ARM64 (glibc 2.38+), or Windows x86-64.
-
-For example, on Apple Silicon macOS:
+Install [aster-rpc from PyPI](https://pypi.org/project/aster-rpc/). The wheel includes the engine for Apple Silicon macOS, Windows x64 or Linux (x86-64 or ARM64, glibc 2.38 or later). Use Python 3.9–3.13 in a virtual environment.
 
 ```bash
-python -m pip install https://forge.emrul.dev/api/packages/Aster/generic/aster-python/0.3.2424/aster_rpc-0.3.2424-cp39-abi3-macosx_11_0_arm64.whl
+python -m pip install aster-rpc==0.3.2575
 ```
 
-Use the corresponding wheel URL on other platforms. Python 3.9–3.13 is required. The optional CLI is independently versioned; see the [CLI reference](/docs/reference/cli) for installation and its validation limits.
+The optional CLI is independently versioned; see the [CLI reference](/docs/reference/cli) for installation and its validation limits.
 
 ## Quick example
 

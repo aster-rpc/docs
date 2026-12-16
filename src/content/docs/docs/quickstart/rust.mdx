@@ -8,8 +8,7 @@ This program starts a server that serves an `Echo` method and a client that
 calls it over Iroh. Both run in one process so you can try the complete RPC
 path without coordinating two terminals.
 
-The walkthrough was run with Rust 1.96.0 in a fresh Cargo project on Apple
-Silicon macOS. Install the dependencies below together to reproduce it.
+You need Rust and access to crates.io and downloads.getaster.now.
 
 This example uses ephemeral identities and an open server (no enrollment
 configured). Use it with test data. [Configure identity and enrollment](/docs/concepts/trust-model/)
@@ -22,28 +21,38 @@ Install Rust 1.96.0, then create a binary crate:
 ```sh
 cargo new aster-hello
 cd aster-hello
-mkdir -p .cargo
 ```
 
-Save this as `.cargo/config.toml`:
-
-```toml
-[registries.aster]
-index = "sparse+https://forge.emrul.dev/api/packages/Aster/cargo/"
-```
-
-Replace the `[dependencies]` section in `Cargo.toml` with:
+Replace the dependencies in `Cargo.toml` with these crates from crates.io.
 
 ```toml
 [dependencies]
-aster = { version = "=0.3.2424", registry = "aster", features = ["rpc"] }
+aster = { package = "aster-rpc", version = "=0.3.2575" }
+aster-sys = "=9.38.2575"
 fory-core = "=1.7.8"
 fory-derive = "=1.7.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-The registry is anonymously readable. See the [Rust guide](/docs/bindings/rust/)
-for why the Fory dependencies are pinned.
+Create `build.rs` beside `Cargo.toml` so the program can locate the shared library downloaded by `aster-sys`. Cargo passes the library directory to direct dependants of `aster-sys`.
+
+```rust
+// build.rs
+fn main() {
+    let target = std::env::var("TARGET").unwrap();
+    // Windows finds the DLL beside the executable, or on PATH.
+    if target.contains("windows") {
+        return;
+    }
+    // A deployed program: the library in the executable's own directory.
+    let beside = if target.contains("apple") { "@executable_path" } else { "$ORIGIN" };
+    println!("cargo:rustc-link-arg=-Wl,-rpath,{beside}");
+    // During development: the copy aster-sys downloaded for this build.
+    if let Ok(dir) = std::env::var("DEP_ASTER_TRANSPORT_FFI_LIB_DIR") {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+    }
+}
+```
 
 ## Define and call the service
 
@@ -119,12 +128,7 @@ where a client presents its credential once the server requires
 cargo run
 ```
 
-The program prints `Hello, Rust!`, closes the client and shuts the server down. The first build
-downloads and compiles the native stack, so it takes longer than later runs.
-
-If Cargo cannot find `aster`, check that `.cargo/config.toml` is inside the
-project and that the registry URL ends in `/`. If the connection cannot be
-established, check local firewall rules and the node's available network paths.
+The program prints `Hello, Rust!`, closes the client and shuts the server down. The first build downloads the prebuilt library from `downloads.getaster.now` and checks its SHA-256 digest. On Windows, place the DLL beside the executable or on `PATH`. If the connection cannot be established, check local firewall rules and the node’s available network paths.
 
 ## Move to separate processes
 

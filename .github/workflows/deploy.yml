@@ -23,6 +23,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run check:docs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: npm run check:install
       - name: Publishing location
         run: echo 'The aster-rpc/website Publish SDK site to Cloudflare workflow builds and publishes both repositories. Scheduled revision checks pick up docs changes; run that workflow manually for immediate publishing.'

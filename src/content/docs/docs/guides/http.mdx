@@ -16,21 +16,7 @@ an HTTP authentication policy instead of Iroh peer authentication.
 
 ## Before you start
 
-Run the [Rust first service](/docs/quickstart/rust/) first. You need its payload registrations and service dispatcher, a listener address, credentials for your application authenticator, and TLS material trusted by the intended client. The snippets below declare dependencies; listener/authenticator/client assembly remains application-specific and is not a complete executable HTTPS or browser walkthrough.
-
-## Add the Rust transport
-
-Configure the [Aster Cargo registry](/docs/bindings/rust/), then add:
-
-```toml
-aster = { version = "=0.3.2424", registry = "aster", features = ["rpc"] }
-aster-transport-salvo = { version = "=0.3.2424", registry = "aster" }
-```
-
-Keep the payload dependencies from the [Rust quickstart](/docs/quickstart/rust/).
-The transport reexports its [Salvo](https://salvo.rs/) dependency. Applications
-using Salvo proc macros need a direct `salvo = { version = "=1.0.3", registry = "aster" }`
-dependency so the macro and transport use the same crate identity.
+This guide describes the native Salvo integration. The public Rust package on crates.io does not include the Salvo adapter. [Contact Aster](https://getaster.now/contact/) if you need to serve the same handlers over HTTPS or WebTransport.
 
 ## Choose a protocol
 

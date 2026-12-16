@@ -19,7 +19,7 @@ decisions that require serialization.
 
 ## Before you start
 
-You need a working Rust node, durable disks for voters, stable endpoint identities, operator-controlled membership authority, and a client journal directory that survives process restarts. The feature declaration below enables the API; it does not create a group. This page explains the integration sequence, rather than supplying a qualified three-voter deployment script.
+You need a working Rust node, durable disks for voters, stable endpoint identities, operator-controlled membership authority, and a client journal directory that survives process restarts. This page explains the integration sequence, rather than supplying a qualified three-voter deployment script.
 
 ## Choose the process role
 
@@ -33,11 +33,7 @@ the voter implementation. Hosting voters requires Rust. Python, TypeScript,
 Go, Java, and .NET wrap the Rust client engine; they do not reimplement the
 consensus protocol.
 
-For a Rust client, use the [registry configuration](/docs/bindings/rust/) and:
-
-```toml
-aster = { version = "=0.3.2424", registry = "aster", features = ["coordination-client"] }
-```
+These feature names belong to the native implementation. They are not Cargo options for the public [Rust SDK](/docs/bindings/rust/).
 
 ## Prepare a group
 

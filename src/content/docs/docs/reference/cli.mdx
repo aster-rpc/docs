@@ -51,29 +51,7 @@ establish the availability of a hosted registry service.
 
 ## Rust CLI: keys, trust and enrollment
 
-The Rust CLI is published with each release as the generic package
-`aster-cli/<version>` in [Forgejo packages](https://forge.emrul.dev/Aster/-/packages),
-alongside the other Aster downloads. It has one archive per platform and a
-`CLI-SHA256SUMS` file: `aster-cli-<version>-linux-x64.tar.gz`,
-`aster-cli-<version>-linux-arm64.tar.gz`, `aster-cli-<version>-osx-arm64.zip` and
-`aster-cli-<version>-win-x64.zip`. Each archive holds the `aster` executable, the
-license and the third-party notices. Download your platform's archive and the
-sums file, check the hash, and put `aster` on your `PATH`:
-
-```bash
-VERSION=0.3.2424
-ARCHIVE=aster-cli-$VERSION-osx-arm64.zip
-BASE=https://forge.emrul.dev/api/packages/Aster/generic/aster-cli/$VERSION
-curl -fLO $BASE/$ARCHIVE
-curl -fLO $BASE/CLI-SHA256SUMS
-awk -v f=$ARCHIVE '$2 == f' CLI-SHA256SUMS | shasum -a 256 -c -
-unzip $ARCHIVE -d aster-cli
-```
-
-Use `tar -xzf` for the Linux archives. Use the CLI release that matches your SDK
-version. To build it yourself, run `cargo install --path aster-cli` from a checkout
-of the [SDK repository](https://github.com/aster-rpc/aster-rpc). Check the commands
-with `aster --help` and `aster enroll --help`.
+The Rust CLI is distributed separately from the language bindings. [Contact Aster](https://getaster.now/contact/) for a matching CLI build and checksums. Verify the archive before extracting it and putting `aster` on your `PATH`. Check the installed commands with `aster --help` and `aster enroll --help`.
 
 The Rust CLI does not yet have `aster call`, `aster shell` or `aster mcp <address>`.
 Its `aster mcp` takes no address: it serves the CLI's own profile, key and contract

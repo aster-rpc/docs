@@ -21,9 +21,7 @@ Have a working Rust node and an HTTP origin you can reach locally, such as a hea
 | Peer access | Aster client → peer connection → exposed origin | `expose` |
 | Public browser access | Browser → HTTPS edge → peer connection → origin | `expose-edge` |
 
-Configure the [Cargo registry](/docs/bindings/rust/) and enable `expose` on
-the `aster` dependency. Enable `expose-edge` only on the process hosting the
-public edge. Origin-only applications do not need that edge dependency.
+These features belong to the native implementation. The public [Rust SDK](/docs/bindings/rust/) does not include the edge service.
 
 The public edge uses [Salvo](https://salvo.rs/) for HTTP/1.1 and HTTP/2 TLS
 termination. Its interface does not provide HTTP/3, WebTransport, or full gRPC

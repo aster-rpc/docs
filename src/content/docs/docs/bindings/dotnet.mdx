@@ -16,8 +16,7 @@ assembly alone cannot start a node.
 
 ## Configure package sources
 
-The preview uses the Aster
-[NuGet feed](https://forge.emrul.dev/Aster/-/packages). Save this as
+Save this as
 `NuGet.Config` beside your solution:
 
 ```xml
@@ -25,7 +24,7 @@ The preview uses the Aster
 <configuration>
   <packageSources>
     <clear />
-    <add key="aster" value="https://forge.emrul.dev/api/packages/Aster/nuget/index.json" />
+    <add key="aster" value="https://packages.getaster.now/nuget/index.json" />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
   <packageSourceMapping>
@@ -44,7 +43,7 @@ The preview uses the Aster
 Add the pinned SDK:
 
 ```sh
-dotnet add package Aster --version 0.3.2424
+dotnet add package Aster --version 0.3.2575
 ```
 
 The package depends on upstream `Apache.Fory` `1.7.8`, pinned exactly, from
