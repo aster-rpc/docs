@@ -3,7 +3,7 @@ current workspace.
 
 Sources:
 - https://sdk.getaster.now/docs/quickstart/mission-control
-- https://github.com/aster-rpc/aster-rpc/tree/main/examples/python/mission_control
+- https://github.com/GetAster/aster-rpc/tree/main/examples/python/mission_control
 - https://sdk.getaster.now/docs/bindings/python
 
 Read the walkthrough and inspect the public example source. Focus on the first

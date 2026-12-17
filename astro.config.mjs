@@ -11,7 +11,7 @@ export default defineConfig({
     favicon: '/img/favicon.ico',
     customCss: ['./src/styles/aster.css'],
     components: { Footer: './src/components/DocsFooter.astro' },
-    social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/aster-rpc/aster-rpc' }],
+    social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/GetAster/aster-rpc' }],
     sidebar: [
   {
     "label": "Start here",

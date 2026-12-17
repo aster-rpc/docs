@@ -51,10 +51,7 @@ does not preserve logs or worker registrations.
 | 6. Languages | Can another language use the same published interface? | The caller receives expected fields and a correct upload count. |
 
 :::tip[Example source]
-The repository contains companion examples for this walkthrough.
-
-- **Python:** [examples/python/mission_control](https://github.com/aster-rpc/aster-rpc/tree/main/examples/python/mission_control)
-- **TypeScript:** [examples/typescript/missionControl](https://github.com/aster-rpc/aster-rpc/tree/main/examples/typescript/missionControl)
+Download the [Python checkpoint](https://github.com/GetAster/aster-rpc/tree/main/examples/python/mission_control) to try the calls with simulated commands. For TypeScript, follow the examples below.
 :::
 
 The shared `MissionControl` service holds fleet-level status, logs, and metrics.
@@ -989,7 +986,7 @@ node metrics.mjs aster1Qm...
 ```
 
 <details>
-<summary><strong>Full <code>control.ts</code> as of Chapter 3</strong> — see the <a href="https://github.com/aster-rpc/aster-rpc/tree/main/examples/typescript/missionControl">examples repo</a> for the complete version</summary>
+<summary><strong>Full <code>control.ts</code> as of Chapter 3</strong></summary>
 
 The full file extends Chapter 2's `control.ts` with the `MetricPoint`, `IngestResult` types and the `ingestMetrics` method. Add `ClientStream` to your imports and the method body shown above to your `MissionControl` class. Everything else stays the same.
 
@@ -1259,7 +1256,7 @@ AgentSession~ end
 > session, and verify the shell's cleanup behavior in your CLI installation.
 
 <details>
-<summary><strong>Full <code>control.py</code> as of Chapter 4</strong> — for the TypeScript equivalent see the <a href="https://github.com/aster-rpc/aster-rpc/tree/main/examples/typescript/missionControl">examples repo</a></summary>
+<summary><strong>Full <code>control.py</code> as of Chapter 4</strong></summary>
 
 ```python
 # control.py
@@ -1453,13 +1450,7 @@ The flow has three steps:
 3. **Configure** — `aster.toml` or `ASTER_*` variables point each node at its
    files, and the server starts. Nothing in the code reads a credential.
 
-Each step below has a tab per language. Python and TypeScript continue your
-`control.py` / `control.ts`; the other tabs use the repository's Mission
-Control port for that language:
-[Rust](https://github.com/aster-rpc/aster-rpc/tree/main/examples/rust/mission-control),
-[Go](https://github.com/aster-rpc/aster-rpc/tree/main/bindings/go/examples/mission_control),
-[Java](https://github.com/aster-rpc/aster-rpc/tree/main/bindings/java/aster-examples-mission-control) and
-[.NET](https://github.com/aster-rpc/aster-rpc/tree/main/bindings/dotnet/examples).
+Python and TypeScript continue the `control.py` and `control.ts` examples above. The Rust, Go, Java and .NET tabs show equivalent excerpts. You’ll need a service with matching handlers to run them.
 All six use the same role names, so a credential works against any of them.
 
 ### Step 1: Define roles in code
